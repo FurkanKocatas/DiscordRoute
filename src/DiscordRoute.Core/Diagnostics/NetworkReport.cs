@@ -11,19 +11,21 @@ namespace DiscordRoute.Core.Diagnostics;
 /// </summary>
 public static class NetworkReport
 {
+    static string OsName => OperatingSystem.IsWindows() ? "Windows" : OperatingSystem.IsMacOS() ? "macOS" : "OS";
+
     static readonly string[] Hosts = ["discord.com", "gateway.discord.gg", "cdn.discordapp.com", "updates.discord.com", "latency.discord.media"];
 
     public static async Task<string> RunAsync(string appVersion, string? serviceSummary, Action<string>? progress, CancellationToken ct)
     {
         var sb = new StringBuilder();
         sb.AppendLine($"DiscordRoute network check  v{appVersion}  {DateTime.Now:yyyy-MM-dd HH:mm}");
-        sb.AppendLine($"Windows {Environment.OSVersion.Version}");
+        sb.AppendLine($"{OsName} {Environment.OSVersion.Version}");
         sb.AppendLine($"Service: {serviceSummary ?? "not running"}");
         sb.AppendLine($"Cloudflare location: {await ColoAsync(ct)}");
         sb.AppendLine();
 
         progress?.Invoke("DNS");
-        sb.AppendLine("DNS (Windows resolver vs DNS-over-HTTPS):");
+        sb.AppendLine($"DNS ({OsName} resolver vs DNS-over-HTTPS):");
         var ips = new Dictionary<string, IPAddress>();
         bool anyPoisoned = false;
         foreach (var h in Hosts)
@@ -77,7 +79,7 @@ public static class NetworkReport
         else if (fixedRecord + fixedStrong == blocked) sb.AppendLine("  DPI bypass works (record split sent as separate TCP segments).");
         else sb.AppendLine($"  Simple splitting does not get through for {blocked - fixedRecord - fixedStrong} host(s): the app tries forged-hello methods automatically; if those fail too, a WireGuard/WARP profile is needed.");
         sb.AppendLine(anyPoisoned
-            ? "  The Windows resolver gives wrong answers for Discord: the DNS fix is needed (applied automatically)."
+            ? $"  The {OsName} resolver gives wrong answers for Discord: the DNS fix is needed (applied automatically)."
             : "  DNS answers are correct.");
         return sb.ToString();
     }

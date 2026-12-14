@@ -1,7 +1,9 @@
 using System.Runtime.InteropServices;
+using System.Runtime.Versioning;
 
 namespace DiscordRoute.Core;
 
+[SupportedOSPlatform("windows")]
 internal static partial class Native
 {
     public const int PROCESS_QUERY_LIMITED_INFORMATION = 0x1000;

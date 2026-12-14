@@ -1,0 +1,36 @@
+name: ci
+
+# Builds and tests every push and pull request on Windows (the released app) and macOS (the port).
+# Releases are built separately by release.yml when a v* tag is pushed.
+on:
+  push:
+    branches: ["**"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: "10.0.x"
+
+      - name: Build all projects (warnings are errors)
+        run: dotnet build DiscordRoute.slnx -c Release
+
+      - name: Test
+        run: dotnet test tests/DiscordRoute.Tests -c Release --no-build
+
+      - name: Publish the Windows app (same command as release.yml)
+        if: runner.os == 'Windows'
+        run: dotnet publish src/DiscordRoute.App -c Release -o out

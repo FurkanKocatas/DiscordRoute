@@ -133,7 +133,7 @@ static class Commands
         http.DefaultRequestHeaders.UserAgent.ParseAdd("DiscordRoute-fetch/0.1");
         var fetcher = new EngineFetcher(EnginesDir, http);
         int failures = 0;
-        foreach (var a in lockFile.Artifacts)
+        foreach (var a in lockFile.For(EngineLock.CurrentPlatform))
         {
             if (a.Name == "wgcf" && !o.Has("--with-wgcf")) { Console.WriteLine($"skip  {a.Name} (optional, use --with-wgcf)"); continue; }
             var r = await fetcher.FetchAsync(a, pinIfMissing: o.Has("--pin"), ct);

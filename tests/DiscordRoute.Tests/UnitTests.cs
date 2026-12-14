@@ -1,4 +1,7 @@
 using System.Diagnostics;
+using System.Net;
+using System.Runtime.Versioning;
+using System.Text.Json;
 using System.Text.Json.Nodes;
 using DiscordRoute.Core.Discord;
 using DiscordRoute.Core.Engines;
@@ -123,7 +126,7 @@ public class EngineConfigTests
         Assert.Equal(["DiscordSetup", @"C:\Users\a\AppData\Local\SquirrelTemp\", @"C:\x\Vesktop.exe"], names);
     }
 
-    [Fact]
+    [WindowsFact, SupportedOSPlatform("windows")]
     public void Capture_targets_cover_every_flavor_and_the_installer_before_any_install()
     {
         var t = DiscordLocator.CaptureTargets();
@@ -175,9 +178,42 @@ public class EngineConfigTests
         Assert.Contains(".discord.media", ns);
     }
 
+    [Fact]
+    public void Windows_config_has_no_tun_and_leaves_interface_choice_to_the_system()
+    {
+        var j = JsonNode.Parse(SingBoxConfig.Build(Opts(RouteMode.Dpi)))!;
+        Assert.DoesNotContain(j["inbounds"]!.AsArray(), i => (string?)i!["type"] == "tun");
+        Assert.Null(j["route"]!["auto_detect_interface"]);
+        Assert.Equal("socks-in", (string?)j["route"]!["rules"]![0]!["inbound"]);
+    }
+
+    [Theory]
+    [InlineData(RouteMode.Dpi)]
+    [InlineData(RouteMode.WireGuard)]
+    public void Mac_tun_routes_only_the_given_ranges_and_keeps_socks_for_health(RouteMode mode)
+    {
+        var json = SingBoxConfig.Build(Opts(mode) with { Tun = new(["162.159.128.0/20", "104.16.5.0/24"]) });
+        var j = JsonNode.Parse(json)!;
+        var tun = j["inbounds"]!.AsArray().Single(i => (string?)i!["type"] == "tun")!;
+        Assert.True((bool)tun["auto_route"]!);
+        Assert.False((bool)tun["strict_route"]!);
+        Assert.Equal(["162.159.128.0/20", "104.16.5.0/24"], tun["route_address"]!.AsArray().Select(x => (string?)x));
+        Assert.Equal(["198.18.0.1/30"], tun["address"]!.AsArray().Select(x => (string?)x));
+        Assert.Contains(j["inbounds"]!.AsArray(), i => (string?)i!["type"] == "socks");
+        Assert.Equal(["socks-in", "tun-in"], j["route"]!["rules"]![0]!["inbound"]!.AsArray().Select(x => (string?)x));
+        Assert.True((bool)j["route"]!["auto_detect_interface"]!);
+        AssertSingBoxAccepts(json);
+    }
+
+    [Fact]
+    public void Tun_without_ranges_is_refused()
+    {
+        Assert.Throws<ArgumentException>(() => SingBoxConfig.Build(Opts(RouteMode.Dpi) with { Tun = new([]) }));
+    }
+
     static void AssertSingBoxAccepts(string json)
     {
-        var exe = FindSingBox();
+        var exe = TestPaths.SingBox();
         if (exe is null) return;
         var file = Path.Combine(Path.GetTempPath(), $"dr-check-{Guid.NewGuid():N}.json");
         File.WriteAllText(file, json);
@@ -198,7 +234,7 @@ public class EngineConfigTests
     [InlineData(RouteMode.WireGuard)]
     public void Generated_config_passes_sing_box_check(RouteMode mode)
     {
-        var exe = FindSingBox();
+        var exe = TestPaths.SingBox();
         if (exe is null) return; // engines not fetched in this checkout
         var file = Path.Combine(Path.GetTempPath(), $"dr-check-{mode}-{Guid.NewGuid():N}.json");
         File.WriteAllText(file, SingBoxConfig.Build(Opts(mode)));
@@ -212,21 +248,102 @@ public class EngineConfigTests
         }
         finally { File.Delete(file); }
     }
+}
 
-    static string? FindSingBox()
+public class DiscordRoutesTests
+{
+    [Fact]
+    public void Adds_only_new_public_slash_24s_and_never_warp()
     {
-        for (var d = new DirectoryInfo(AppContext.BaseDirectory); d is not null; d = d.Parent)
-        {
-            var exe = Path.Combine(d.FullName, "engines", "bin", "sing-box", "sing-box.exe");
-            if (File.Exists(exe)) return exe;
-        }
-        return null;
+        var r = DiscordRoutes.Compute([
+            "162.159.135.232", "162.159.143.1",      // inside the base block: nothing new
+            "104.16.5.9", "104.16.5.200",            // outside: one /24
+            "162.159.192.1",                         // WARP endpoint: never
+            "192.168.1.10", "10.0.0.1", "198.18.0.1", "127.0.0.1",
+            "2606:4700::6810:1", "not an address"]);
+        Assert.Equal(["104.16.5.0/24", "162.159.128.0/20"], r);
+    }
+
+    [Fact]
+    public void Base_covers_every_discord_answer_seen_so_far_but_not_warp()
+    {
+        foreach (var ip in new[] { "162.159.128.233", "162.159.135.232", "162.159.136.232", "162.159.137.232", "162.159.138.232", "162.159.130.234" })
+            Assert.True(DiscordRoutes.Covers(DiscordRoutes.Base, IPAddress.Parse(ip)), ip);
+        Assert.False(DiscordRoutes.Covers(DiscordRoutes.Base, IPAddress.Parse("162.159.192.1")));
+    }
+
+    [Fact]
+    public void Voice_adds_the_cloudflare_voice_block_and_regions_outside_it()
+    {
+        var r = DiscordRoutes.Compute(["104.29.145.86", "136.81.7.34"], DiscordRoutes.VoiceBase);
+        Assert.Equal(["104.29.0.0/16", "136.81.7.0/24", "162.159.128.0/20"], r);
+    }
+
+    [Fact]
+    public async Task Unresolvable_names_are_skipped()
+    {
+        var r = await DiscordRoutes.BuildAsync((h, _) => h == "discord.com"
+            ? Task.FromResult(new[] { "162.159.128.233" })
+            : throw new HttpRequestException("no answer"), CancellationToken.None);
+        Assert.Equal(DiscordRoutes.Base, r);
+    }
+}
+
+public class EngineLockTests
+{
+    static EngineLock Lock() => EngineLock.Load(Path.Combine(TestPaths.RepoRoot(), "engines", "engines.lock.json"));
+
+    [Fact]
+    public void Windows_gets_exactly_the_artifacts_it_had_before_platforms()
+    {
+        var l = Lock();
+        Assert.Equal(["proxifyre", "sing-box", "wgcf", "windows-packet-filter"], l.For("win-x64").Select(a => a.Name).Order());
+        foreach (var name in new[] { "sing-box", "proxifyre", "windows-packet-filter" })   // the installer's lookups
+            Assert.DoesNotContain("darwin", l.Get(name, "win-x64").Url);
+        Assert.EndsWith("-windows-amd64.zip", l.Get("sing-box", "win-x64").Url);
+    }
+
+    [Theory]
+    [InlineData("osx-arm64", "-darwin-arm64.tar.gz")]
+    [InlineData("osx-x64", "-darwin-amd64.tar.gz")]
+    public void Mac_gets_only_its_own_sing_box_at_the_windows_version(string platform, string suffix)
+    {
+        var l = Lock();
+        var sb = l.Get("sing-box", platform);
+        Assert.EndsWith(suffix, sb.Url);
+        Assert.Equal(l.Get("sing-box", "win-x64").Version, sb.Version);
+        Assert.Equal(["sing-box"], l.For(platform).Select(a => a.Name));
+    }
+
+    [Fact]
+    public void Every_artifact_is_pinned_and_listed_once_per_platform()
+    {
+        var l = Lock();
+        Assert.All(l.Artifacts, a => Assert.Matches("^[0-9A-F]{64}$", a.Sha256));
+        Assert.Equal(l.Artifacts.Count, l.Artifacts.Select(a => (a.Name, a.Platform)).Distinct().Count());
+    }
+
+    [Fact]
+    public void An_entry_without_platform_is_rejected()
+    {
+        // Otherwise it would silently disappear from every platform's list.
+        Assert.ThrowsAny<JsonException>(() => EngineLock.Parse(
+            """{"artifacts":[{"name":"x","version":"1","url":"https://example.com/x","license":"MIT","licenseUrl":"https://example.com"}]}"""));
+    }
+
+    [Fact]
+    public void This_machine_has_a_sing_box_pinned()
+    {
+        if (OperatingSystem.IsWindows()) Assert.Equal("win-x64", EngineLock.CurrentPlatform);
+        else if (OperatingSystem.IsMacOS()) Assert.StartsWith("osx-", EngineLock.CurrentPlatform);
+        else return; // no Linux build
+        Assert.NotNull(Lock().Get("sing-box", EngineLock.CurrentPlatform));
     }
 }
 
 public class DiscordLocatorTests
 {
-    [Fact]
+    [WindowsFact, SupportedOSPlatform("windows")]
     public void Finds_newest_app_folder_and_dead_marker()
     {
         var root = Directory.CreateTempSubdirectory("dr-lad-").FullName;

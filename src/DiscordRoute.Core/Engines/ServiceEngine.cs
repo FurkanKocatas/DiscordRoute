@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Runtime.Versioning;
 using System.ServiceProcess;
 
 namespace DiscordRoute.Core.Engines;
@@ -10,6 +11,7 @@ namespace DiscordRoute.Core.Engines;
 /// SCM stop is a clean shutdown; if DiscordRoute crashes, ProxiFyre keeps redirecting Discord to a
 /// SOCKS port that died with us, so Discord fails closed until SCM restarts DiscordRoute.
 /// </summary>
+[SupportedOSPlatform("windows")]
 public sealed class ServiceEngine(string name, string serviceName, string exePath) : IEngine
 {
     TimeSpan _lastCpu;

@@ -1,4 +1,5 @@
 using System.Net;
+using System.Runtime.Versioning;
 using System.Text.Json;
 using DiscordRoute.Core.Diagnostics;
 using DiscordRoute.Core.Discord;
@@ -7,56 +8,11 @@ using DiscordRoute.Core.Health;
 
 namespace DiscordRoute.Core.Runtime;
 
-/// <summary>Machine-wide settings, owned by the service (%ProgramData%\DiscordRoute\settings.json).</summary>
-public sealed class RouteSettings
-{
-    /// <summary>Turn routing on when Windows starts (the service starts at boot either way).</summary>
-    public bool TurnOnAtStartup { get; set; } = true;
-    /// <summary>auto | dpi | wireguard</summary>
-    public string Mode { get; set; } = "auto";
-    public string? WireGuardConfPath { get; set; }
-    /// <summary>DPI mode only: also send Discord's UDP (voice) through the engine. Off keeps voice on the native path.</summary>
-    public bool RouteVoiceUdp { get; set; }
-    /// <summary>Discord-only DNS fix (NRPT): auto = only when the system resolver gives wrong answers for Discord; on; off.</summary>
-    public string DnsFix { get; set; } = "auto";
-    /// <summary>Testing aid (not in the UI): skip the quick probes and run the forged-hello ladder.</summary>
-    public bool ForceBypassLadder { get; set; }
-    /// <summary>Extra folders or executables to route like Discord (e.g. Vesktop, a portable Discord).</summary>
-    public List<string> ExtraAppPaths { get; set; } = [];
-    /// <summary>Last state the user chose; with TurnOnAtStartup it is restored after a reboot.</summary>
-    public bool Enabled { get; set; }
-
-    static readonly JsonSerializerOptions Json = new() { WriteIndented = true };
-    public static RouteSettings Load(string path)
-    {
-        try { return File.Exists(path) ? JsonSerializer.Deserialize<RouteSettings>(File.ReadAllText(path), Json) ?? new() : new(); }
-        catch (JsonException) { return new(); }
-    }
-    public void Save(string path)
-    {
-        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-        File.WriteAllText(path, JsonSerializer.Serialize(this, Json));
-    }
-}
-
-public enum RouteState { Off, Starting, On, WaitingForDiscord, Error }
-
-public sealed record RouteStatus(
-    RouteState State,
-    string? Mode,
-    string Detail,
-    HealthSample? Last,
-    int DiscordProcesses,
-    bool CapturesUdp);
-
-/// <summary>Request/response for the local named pipe (one JSON line each way).</summary>
-public sealed record PipeRequest(string Cmd, RouteSettings? Settings = null);
-public sealed record PipeResponse(bool Ok, string? Error = null, RouteStatus? Status = null, RouteSettings? Settings = null);
-
 /// <summary>
 /// The service's brain: keeps routing on or off as requested, picks the mode, restarts on failure,
 /// and restarts the engines when Discord installs appear or disappear.
 /// </summary>
+[SupportedOSPlatform("windows")]
 public sealed class RouteController : IAsyncDisposable
 {
     readonly string _engineBinDir, _runtimeDir, _settingsPath;
@@ -183,7 +139,7 @@ public sealed class RouteController : IAsyncDisposable
             var s = Settings;
             _status = new(RouteState.Starting, null, "Checking your network", null, 0, false);
             TryRemoveDnsFix();                    // judge the system resolver without our own rules in the way
-            var plan = await ChooseModeAsync(s, ct);
+            var plan = await RoutePlanner.ChooseAsync(s, _log, ct);
             var (mode, udp, detail) = (plan.Mode, plan.Udp, plan.Detail);
             var dnsFix = s.DnsFix switch { "on" => true, "off" => false, _ => plan.DnsPoisoned == true };
             string? dnsListen = dnsFix && DnsPolicy.ResolverPortFree() ? DnsPolicy.ResolverIp.ToString() : null;
@@ -296,55 +252,6 @@ public sealed class RouteController : IAsyncDisposable
         }
         catch (OperationCanceledException) { }
     }
-    /// <summary>What the network check decided for this run.</summary>
-    sealed record Plan(RouteMode Mode, bool Udp, bool FragmentAll, bool StrongFragment, bool? DnsPoisoned, string Detail,
-        string DohServer = "1.1.1.1", bool NeedsLadder = false);
-
-    /// <summary>
-    /// Picks a reachable DoH server, checks DNS (system resolver vs DoH), then in Automatic mode the
-    /// lightest bypass that gets a Discord TLS handshake through: none, TLS record split, record split
-    /// sent as separate TCP segments, the WireGuard profile if one is set, and otherwise the
-    /// forged-hello ladder that is verified through the running engine.
-    /// </summary>
-    async Task<Plan> ChooseModeAsync(RouteSettings s, CancellationToken ct)
-    {
-        var doh = await BlockingProbe.PickDohServerAsync(ct) ?? "1.1.1.1";
-        _log($"DoH server: {doh}");
-        bool? poisoned = null;
-        try { poisoned = await DnsPolicy.SystemDnsPoisonedAsync(ct, doh); }
-        catch (Exception e) when (!ct.IsCancellationRequested) { _log("DNS check failed: " + e.GetBaseException().Message); }
-
-        bool hasWg = !string.IsNullOrEmpty(s.WireGuardConfPath) && File.Exists(s.WireGuardConfPath);
-        switch (s.Mode)
-        {
-            case "wireguard" when hasWg: return new(RouteMode.WireGuard, true, false, false, poisoned, "All Discord traffic goes through WireGuard", doh);
-            case "wireguard": return new(RouteMode.Dpi, s.RouteVoiceUdp, false, false, poisoned, "WireGuard profile missing: using DPI bypass", doh);
-            case "dpi": return new(RouteMode.Dpi, s.RouteVoiceUdp, false, false, poisoned, "DPI bypass (direct connection)", doh);
-        }
-
-        if (s.ForceBypassLadder)
-            return new(RouteMode.Dpi, s.RouteVoiceUdp, false, true, poisoned, "DPI bypass (forced ladder test)", doh, NeedsLadder: true);
-
-        try
-        {
-            var ips = await BlockingProbe.ResolveDohAsync("discord.com", ct, doh);
-            var ip = IPAddress.Parse(ips.First());
-            var plain = await BlockingProbe.CheckTlsAsync("discord.com", ip, TlsMode.Plain, ct);
-            if (plain.Ok) return new(RouteMode.Dpi, s.RouteVoiceUdp, false, false, poisoned, "Discord is not blocked here; DPI bypass kept on standby", doh);
-            var split = await BlockingProbe.CheckTlsAsync("discord.com", ip, TlsMode.RecordSplitAtSni, ct);
-            if (split.Ok) return new(RouteMode.Dpi, s.RouteVoiceUdp, false, false, poisoned, "DPI bypass (direct connection)", doh);
-            var strong = await BlockingProbe.CheckTlsAsync("discord.com", ip, TlsMode.RecordAndTcpSplit, ct);
-            if (strong.Ok) return new(RouteMode.Dpi, s.RouteVoiceUdp, false, true, poisoned, "DPI bypass (direct connection)", doh);
-            if (hasWg) return new(RouteMode.WireGuard, true, false, false, poisoned, "DPI bypass does not work here: using WireGuard", doh);
-            return new(RouteMode.Dpi, s.RouteVoiceUdp, true, true, poisoned, "DPI bypass may not work on this network; add a WireGuard profile", doh, NeedsLadder: true);
-        }
-        catch (Exception e) when (!ct.IsCancellationRequested)
-        {
-            _log("Network check failed, defaulting to DPI mode: " + e.GetBaseException().Message);
-            return new(RouteMode.Dpi, s.RouteVoiceUdp, false, false, poisoned, "DPI bypass (direct connection)", doh);
-        }
-    }
-
     static RouteSettings Clone(RouteSettings s) => JsonSerializer.Deserialize<RouteSettings>(JsonSerializer.Serialize(s))!;
 
     public async ValueTask DisposeAsync() => await DisableAsync(persist: false);

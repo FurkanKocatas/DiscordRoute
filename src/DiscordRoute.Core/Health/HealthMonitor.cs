@@ -48,7 +48,7 @@ public sealed class HealthMonitor(int socksPort, string user, string pass, int c
         var rtts = new List<double>();
         for (int i = 0; i < 3; i++)
         {
-            using var s = new Socket(AddressFamily.InterNetwork, SocketType.Stream, ProtocolType.Tcp) { NoDelay = true, LingerState = new LingerOption(true, 0) };
+            using var s = DirectSockets.Apply(new Socket(AddressFamily.InterNetwork, SocketType.Stream, ProtocolType.Tcp) { NoDelay = true, LingerState = new LingerOption(true, 0) });
             using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
             cts.CancelAfter(TimeSpan.FromSeconds(2));
             var sw = Stopwatch.StartNew();

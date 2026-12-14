@@ -1,4 +1,5 @@
 using System.Runtime.InteropServices;
+using System.Runtime.Versioning;
 using System.Security.Cryptography.X509Certificates;
 
 namespace DiscordRoute.Core.Engines;
@@ -8,6 +9,7 @@ public static class Authenticode
 {
     public sealed record Result(bool Valid, int Status, string? Subject);
 
+    [SupportedOSPlatform("windows")]
     public static Result Verify(string path)
     {
         var fileInfo = new WINTRUST_FILE_INFO

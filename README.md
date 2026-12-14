@@ -56,6 +56,10 @@ dotnet test DiscordRoute.slnx
 dotnet publish src/DiscordRoute.App -c Release -o artifacts/app      # single self-contained DiscordRoute.exe
 ```
 
+`DiscordRoute.Core` and the tests are cross-platform: `dotnet test tests/DiscordRoute.Tests` also runs on
+macOS (Windows-only tests are skipped there). The Windows projects build on macOS but run only on
+Windows. [.github/workflows/ci.yml](.github/workflows/ci.yml) builds and tests both on every push.
+
 Releases are built by GitHub Actions ([.github/workflows/release.yml](.github/workflows/release.yml))
 when a `v*` tag is pushed. Developer tools (CLI, probe, test scripts) are described in
 [docs/INTEGRATION-TESTS.md](docs/INTEGRATION-TESTS.md).

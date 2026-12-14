@@ -56,7 +56,7 @@ static class Installer
             var fetcher = new EngineFetcher(AppPaths.EnginesDir, http);
             foreach (var name in new[] { "sing-box", "proxifyre" })
             {
-                var r = fetcher.FetchAsync(lockFile.Artifacts.Single(a => a.Name == name), pinIfMissing: false, CancellationToken.None).GetAwaiter().GetResult();
+                var r = fetcher.FetchAsync(lockFile.Get(name, EngineLock.CurrentPlatform), pinIfMissing: false, CancellationToken.None).GetAwaiter().GetResult();
                 Log($"{name}: sha256 {r.Sha256} pin={(r.PinMatched ? "ok" : "MISMATCH")} {r.Error}");
                 if (r.Error is not null) throw new InvalidOperationException($"{name} failed verification: {r.Error}");
             }
@@ -64,7 +64,7 @@ static class Installer
             // 4. Windows Packet Filter driver (only if missing).
             if (!DriverInstalled())
             {
-                var a = lockFile.Artifacts.Single(x => x.Name == "windows-packet-filter");
+                var a = lockFile.Get("windows-packet-filter", EngineLock.CurrentPlatform);
                 var r = fetcher.FetchAsync(a, false, CancellationToken.None).GetAwaiter().GetResult();
                 if (r.Error is not null) throw new InvalidOperationException("driver MSI failed verification: " + r.Error);
                 var code = Run("msiexec.exe", $"/i \"{r.File}\" /qn /norestart /l*v \"{Path.Combine(AppPaths.DataDir, "driver-install.log")}\"");

@@ -2,6 +2,7 @@
   <!-- Tiny routing probe. Published as two copies with different names: one listed in the
        capture engine's app list (tunneled), one not (control). Both report what they see. -->
   <PropertyGroup>
+    <TargetFramework>net10.0-windows</TargetFramework>
     <OutputType>Exe</OutputType>
     <AssemblyName>drprobe</AssemblyName>
     <RootNamespace>DiscordRoute.Probe</RootNamespace>

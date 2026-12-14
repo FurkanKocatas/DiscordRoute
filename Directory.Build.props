@@ -1,6 +1,9 @@
 <Project>
   <PropertyGroup>
-    <TargetFramework>net10.0-windows</TargetFramework>
+    <!-- Core and tests are cross-platform; the Windows projects (App, Cli, Probe) set net10.0-windows. -->
+    <TargetFramework>net10.0</TargetFramework>
+    <!-- Lets the Windows projects build (not run) on macOS and Linux too; no effect on Windows. -->
+    <EnableWindowsTargeting>true</EnableWindowsTargeting>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
     <LangVersion>latest</LangVersion>

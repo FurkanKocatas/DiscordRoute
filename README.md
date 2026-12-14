@@ -1,10 +1,11 @@
 # DiscordRoute
 
-Routes only the Discord desktop app around ISP blocking on Windows, leaving every other application
-and game on the original connection. Built for Turkish ISPs (tested on Türksat Kablonet).
+Routes only Discord around ISP blocking on Windows and macOS, leaving every other application and
+game on the original connection. Built for Turkish ISPs (tested on Türksat Kablonet).
 
-**[Download the latest DiscordRoute.exe](https://github.com/FurkanKocatas/DiscordRoute/releases/latest)**
-(Windows 10/11, x64)
+**[Download the latest release](https://github.com/FurkanKocatas/DiscordRoute/releases/latest)**:
+`DiscordRoute.exe` (Windows 10/11, x64), `DiscordRoute-macOS-arm64.zip` (Apple Silicon) or
+`DiscordRoute-macOS-x64.zip` (Intel Mac), macOS 13 or later.
 
 ## Türkçe
 
@@ -17,6 +18,11 @@ ayarı değiştirilmez.
 2. Ortadaki büyük düğmeye tıklayın; tek seferlik kurulum yönetici izni ister (UAC).
 3. Düğme maviye dönünce Discord'u açın. Ayarlar (dişli simgesi) içinden dili Türkçe yapabilirsiniz.
 
+macOS: zip dosyasını açıp `DiscordRoute.app` uygulamasını Applications klasörüne taşıyın. İlk açılışta
+macOS uygulamayı engeller (henüz Apple onaylı değil): **System Settings → Privacy & Security → Open
+Anyway**. Sonra menü çubuğundaki rota simgesine ve büyük düğmeye tıklayın; tek seferlik kurulum
+yönetici parolanızı ister.
+
 Çalışmazsa: **Ayarlar → TANILAMA → Ağ testi → Başlat**, sonra **Raporu kopyala** ile raporu gönderin.
 
 ## How it works (short)
@@ -28,11 +34,16 @@ Cloudflare WARP or your own `.conf`). If the ISP's resolver poisons Discord's na
 DNS rule (Windows NRPT) sends just those names to sing-box's DNS-over-HTTPS resolver. No system proxy,
 routes or adapter DNS are changed.
 
-- Architecture: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)
+macOS has no per-process capture without a paid Network Extension, so there DiscordRoute routes **by
+destination**: sing-box's TUN carries only Discord's address ranges, every other route stays as it is,
+and the Discord-only DNS fix uses `/etc/resolver` files. A root daemon (launchd) owns it; the menu bar
+app is the UI. Details: [docs/MACOS.md](docs/MACOS.md).
+
+- Architecture: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md), macOS: [docs/MACOS.md](docs/MACOS.md)
 - Research, measurements, engine evaluation, licenses: [docs/RESEARCH.md](docs/RESEARCH.md)
 - Test plan and results: [docs/INTEGRATION-TESTS.md](docs/INTEGRATION-TESTS.md)
 
-## Use
+## Use (Windows)
 
 1. Run `DiscordRoute.exe`. After installation it is in the Start Menu.
 2. Click the big power button. The first time, Windows asks for administrator rights once: the
@@ -45,6 +56,16 @@ routes or adapter DNS are changed.
    network check.
 5. Uninstall from Settings. The packet filter driver stays unless you run
    `"C:\Program Files\DiscordRoute\DiscordRoute.exe" uninstall --remove-driver` elevated.
+
+## Use (macOS)
+
+1. Move `DiscordRoute.app` to Applications and open it. The first time, macOS blocks the unsigned
+   app: **System Settings → Privacy & Security → Open Anyway**.
+2. Click the route icon in the menu bar, then the big button. One password dialog installs the
+   background daemon and downloads and verifies sing-box. The icon is blurple when on, monochrome
+   when off, amber while retrying. There is no Dock icon.
+3. Settings (gear icon): language, open at login, turn on when the Mac starts, method, WireGuard
+   profile, route voice, network check, open logs, uninstall.
 
 ## Build
 
@@ -64,6 +85,12 @@ Releases are built by GitHub Actions ([.github/workflows/release.yml](.github/wo
 when a `v*` tag is pushed. Developer tools (CLI, probe, test scripts) are described in
 [docs/INTEGRATION-TESTS.md](docs/INTEGRATION-TESTS.md).
 
+macOS app (needs the .NET 10 SDK and Swift; the Xcode Command Line Tools are enough):
+
+```bash
+scripts/build-mac.sh              # artifacts/mac/<arch>/DiscordRoute.app and a zip; or: scripts/build-mac.sh x64
+```
+
 ## Third-party components
 
 Not bundled. The installer downloads them from their official releases and checks each against the
@@ -72,8 +99,8 @@ SHA256 (and, where signed, the Authenticode signer) pinned in `engines/engines.l
 | Component | Version | License |
 |---|---|---|
 | sing-box | 1.14.9 | GPL-3.0-or-later |
-| ProxiFyre | 2.10.0 | AGPL-3.0 |
-| Windows Packet Filter driver | 3.6.2.1 | Free for personal, educational, non-profit use |
+| ProxiFyre (Windows) | 2.10.0 | AGPL-3.0 |
+| Windows Packet Filter driver (Windows) | 3.6.2.1 | Free for personal, educational, non-profit use |
 
 ## Code signing policy
 
@@ -91,6 +118,7 @@ downloading the engines from their official GitHub releases during installation;
 lookups of Discord's names at Cloudflare (1.1.1.1); periodic health checks to `discord.com` and a
 UDP DNS query to 1.1.1.1 through the engine; and, only when you run the network check, a request to
 `cloudflare.com/cdn-cgi/trace` (its report shows the Cloudflare location code, not your IP address).
+On macOS, with "route voice" on, it also reads Discord's voice region list from `latency.discord.media`.
 
 ## License
 

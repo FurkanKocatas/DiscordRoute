@@ -122,7 +122,7 @@ public class EngineConfigTests
     {
         var j = JsonNode.Parse(ProxiFyreConfig.Build(new ProxiFyreConfig.Rule(
             ["DiscordSetup", @"C:\Users\a\AppData\Local\SquirrelTemp", @"C:\x\Vesktop.exe"], 1, "u", "p", true, false), []))!;
-        var names = j["proxies"]![0]!["appNames"]!.AsArray().Select(x => (string?)x).ToArray();
+        var names = j["proxies"]![0]!["appNames"]!.AsArray().Select(x => (string)x!).ToArray();
         Assert.Equal(["DiscordSetup", @"C:\Users\a\AppData\Local\SquirrelTemp\", @"C:\x\Vesktop.exe"], names);
     }
 

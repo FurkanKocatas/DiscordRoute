@@ -92,6 +92,26 @@ Tools: `discordroute probe | run | verify | bench`, `scripts/snapshot-network.ps
 - Steps: block UDP 2408 outbound with a temporary firewall rule; run in WARP mode.
 - Pass: service rotates to 500, 1701 or 4500 and connects within 30 s.
 
+## macOS
+
+Destination capture (see [MACOS.md](MACOS.md)), so the tests differ from the Windows ones. Scripts:
+`scripts/mac-poc.sh` (sudo, engine with the Discord-only TUN), `scripts/mac-daemon-tests.sh` (root,
+installed daemon; run it from a copy in /private/tmp, a root shell from the password dialog cannot
+read ~/Documents), `scripts/mac-tls-probe.py` (TLS handshake, optionally bound to an interface).
+
+| ID | Test | Pass rule | How |
+|---|---|---|---|
+| M-01 | Engine self-test with SOCKS inbound (no root) | discord.com 200 via `tls_record_fragment`; direct request reset | sing-box with the Windows DPI config, `curl -x socks5://...` |
+| M-02 | Routing selectivity | only Discord prefixes on the utun; other destinations' routes and egress unchanged | `mac-poc.sh` |
+| M-03 | Control | the same handshake bound to the physical interface is reset while the routed one succeeds | `mac-poc.sh` (IP_BOUND_IF) |
+| M-04 | DNS fix | Discord names via the resolver files, others untouched, files removed on stop | `mac-daemon-tests.sh` (forces `DnsFix=on`) |
+| M-05 | Discord voice, video, screen share | Voice Connected, packet loss under 1 % | manual, second account |
+| M-06 | Overhead on non-Discord traffic | none (their routes never point at the utun) | `mac-poc.sh` route checks |
+| M-07 | Crash recovery | daemon or sing-box killed: back within 10 s, no leftovers while down | `mac-daemon-tests.sh` |
+| M-08 | Clean uninstall | routes, `scutil --dns`, `/etc/resolver`, launchd and files as without DiscordRoute | `mac-daemon-tests.sh --uninstall` |
+| M-09 | Network change | Wi-Fi off/on: routing recovers within 15 s | manual |
+| M-10 | Sleep and wake | after wake, Discord reconnects without user action | manual |
+
 ## Results log
 
 | Date | Test | Result | Notes |

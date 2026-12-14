@@ -97,9 +97,12 @@ Every other name keeps the system resolver.
   line each way: `status`, `enable`, `disable`, `getSettings`, `setSettings`, `diag`) plus `report`
   (network check) and `version`, whose text comes back in `Error` like `diag`.
 - A WireGuard profile is imported, not read in place: the app copies the chosen `.conf` to
-  `/private/tmp/discordroute-wg-*.conf`; the daemon accepts only such a regular file with one link
-  that root does not own, stores it as `/Library/Application Support/DiscordRoute/wireguard.conf`
-  (root, 0600) and deletes the copy. So the socket cannot be used to read other files as root.
+  `/private/tmp/discordroute-wg-*.conf`. The daemon opens that file once, without following a
+  symbolic link and without blocking on a FIFO, and checks the open descriptor: a regular file with
+  one link, owned by the user on the other end of the socket (`LOCAL_PEERCRED`), at most 64 KB. Only
+  then is it stored as `/Library/Application Support/DiscordRoute/wireguard.conf` (root, 0600) and the
+  copy deleted. So the socket cannot be used to read other files as root, also not by swapping the
+  file between a check and the read.
 - Files: `/Library/Application Support/DiscordRoute/` (`bin/`, `engines/`, `runtime/` (0700),
   `settings.json`), logs in `/Library/Logs/DiscordRoute/`.
 
@@ -118,7 +121,8 @@ First click on the power button (or "Update needed" when the app is newer than t
 
 Why the staging: a root process started from the password dialog could not read a script under
 `~/Documents` (it silently did not run; `sudo` in a terminal could), most likely macOS privacy
-protection, and the app may sit in `~/Downloads`. Running only a root-owned, hash-checked copy also
+protection, and the app may sit in `~/Downloads` or run translocated (Gatekeeper's randomised
+read-only copy of a downloaded app that was not moved with Finder; measured with the CI build). Running only a root-owned, hash-checked copy also
 means nothing in a user-writable place ever runs as root.
 
 Uninstall (Settings, password dialog): `launchctl bootout`, then the plist, socket, resolver files,

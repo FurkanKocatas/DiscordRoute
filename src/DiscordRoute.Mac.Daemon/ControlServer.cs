@@ -1,5 +1,6 @@
 using System.Net.Sockets;
 using System.Text;
+using Microsoft.Win32.SafeHandles;
 using System.Text.Json;
 using DiscordRoute.Core.Diagnostics;
 using DiscordRoute.Core.Runtime;
@@ -65,14 +66,14 @@ sealed class ControlServer : IAsyncDisposable
                 if (line is null || line.Length > 64 * 1024) return;
                 var req = JsonSerializer.Deserialize<PipeRequest>(line);
                 if (req is null) return;
-                var resp = await AnswerAsync(req);
+                var resp = await AnswerAsync(req, Native.PeerUid(client));
                 await writer.WriteLineAsync(JsonSerializer.Serialize(resp));
             }
             catch (Exception e) when (e is IOException or OperationCanceledException or JsonException or SocketException) { }
         }
     }
 
-    async Task<PipeResponse> AnswerAsync(PipeRequest req)
+    async Task<PipeResponse> AnswerAsync(PipeRequest req, uint? peerUid)
     {
         switch (req.Cmd)
         {
@@ -83,7 +84,7 @@ sealed class ControlServer : IAsyncDisposable
             case "diag": return new(true, Error: _controller.Diagnostics());
             case "version": return new(true, Error: Program.Version);
             case "setSettings" when req.Settings is not null:
-                var (settings, error) = Validate(req.Settings, _controller.Settings);
+                var (settings, error) = Validate(req.Settings, peerUid);
                 if (error is not null) return new(false, error);
                 await _controller.UpdateSettingsAsync(settings!);
                 Log.Write($"Settings changed: mode {settings!.Mode}, route voice {settings.RouteVoiceUdp}, DNS fix {settings.DnsFix}, turn on at startup {settings.TurnOnAtStartup}");
@@ -97,13 +98,13 @@ sealed class ControlServer : IAsyncDisposable
     }
 
     /// <summary>Accepts only known values; a WireGuard profile is imported into the daemon's own folder.</summary>
-    static (RouteSettings? Settings, string? Error) Validate(RouteSettings s, RouteSettings current)
+    static (RouteSettings? Settings, string? Error) Validate(RouteSettings s, uint? peerUid)
     {
         if (s.Mode is not ("auto" or "dpi" or "wireguard")) return (null, "invalid mode");
         if (s.DnsFix is not ("auto" or "on" or "off")) return (null, "invalid DNS fix value");
         if (s.WireGuardConfPath is { Length: > 0 } path && path != MacPaths.WireGuardConf)
         {
-            var err = ImportWireGuard(path);
+            var err = ImportWireGuard(path, peerUid);
             if (err is not null) return (null, err);
             s.WireGuardConfPath = MacPaths.WireGuardConf;
         }
@@ -113,29 +114,45 @@ sealed class ControlServer : IAsyncDisposable
 
     /// <summary>
     /// The menu bar app copies the chosen .conf to /private/tmp/discordroute-wg-*.conf (the daemon has
-    /// no access to the user's Documents or Downloads). Only such a file is read, and only if it is a
-    /// regular file with one link that root does not own, so the socket cannot be used to read other files.
+    /// no access to the user's Documents or Downloads). The file is opened once, without following a
+    /// symbolic link and without blocking on a FIFO, and every check is made on that open descriptor:
+    /// a regular file with one link, owned by the user on the other end of the socket, at most 64 KB.
+    /// Checking the path and then opening it again would let a local user swap in a link to a root-only
+    /// file between the two steps; a hard link or another user's file is refused the same way.
     /// </summary>
-    static string? ImportWireGuard(string path)
+    static string? ImportWireGuard(string path, uint? peerUid)
     {
         var name = Path.GetFileName(path);
         if (Path.GetDirectoryName(path) is not ("/private/tmp" or "/tmp") || !name.StartsWith("discordroute-wg-", StringComparison.Ordinal) || !name.EndsWith(".conf", StringComparison.Ordinal))
             return "Invalid profile: unexpected location";
-        var (code, stat) = Native.Run("/usr/bin/stat", "-f", "%u %l %HT %z", path);
-        var f = stat.Split(' ', 4);
-        if (code != 0 || f.Length < 4 || f[0] == "0" || f[1] != "1" || f[2] != "Regular" || !long.TryParse(f[3].Split(' ').Last(), out var size) || size > 64 * 1024)
-            return "Invalid profile: not a regular file";
+        if (peerUid is null) return "Invalid profile: cannot identify the requesting user";
+
+        var fd = Native.open(path, Native.O_RDONLY | Native.O_NOFOLLOW | Native.O_NONBLOCK | Native.O_CLOEXEC);
+        if (fd < 0) return "Invalid profile: cannot open it (symbolic links are refused)";
+        using var handle = new SafeFileHandle(fd, ownsHandle: true);
+        const int MaxSize = 64 * 1024;
+        var st = Native.Fstat(fd);
+        if (st is not { } s || (s.Mode & Native.S_IFMT) != Native.S_IFREG || s.Links != 1 || s.Uid != peerUid || s.Size > MaxSize)
+            return "Invalid profile: not a regular file of yours";
         try
         {
-            var text = File.ReadAllText(path);
+            string text;
+            using (var fs = new FileStream(handle, FileAccess.Read, bufferSize: 0))
+            {
+                var buf = new byte[MaxSize + 1];
+                int n = 0, r;
+                while (n < buf.Length && (r = fs.Read(buf, n, buf.Length - n)) > 0) n += r;
+                if (n > MaxSize) return "Invalid profile: too large";
+                text = Encoding.UTF8.GetString(buf, 0, n);
+            }
             WireGuardConfig.Parse(text);
             File.WriteAllText(MacPaths.WireGuardConf, text);
             File.SetUnixFileMode(MacPaths.WireGuardConf, UnixFileMode.UserRead | UnixFileMode.UserWrite);
-            File.Delete(path);
-            Log.Write("WireGuard profile imported.");
+            File.Delete(path);              // unlink does not follow links: at worst it removes the caller's own entry
+            Log.Write($"WireGuard profile imported (uid {peerUid}).");
             return null;
         }
-        catch (FormatException e) { return "Invalid profile: " + e.Message; }
+        catch (FormatException e) { return "Invalid profile: " + e.Message; }   // the content is the caller's own file
         catch (IOException e) { return "Invalid profile: " + e.Message; }
     }
 

@@ -1,6 +1,6 @@
 #!/bin/bash
 # Tests of the installed macOS daemon (milestone 4): M-07 crash recovery, M-04 Discord-only DNS fix,
-# and, with --uninstall, M-08 clean removal. Needs routing to be on (menu bar app, power button).
+# WireGuard profile import (no reading of other files as root) and, with --uninstall, M-08 clean removal. Needs routing to be on (menu bar app, power button).
 #
 # Run as root from a copy OUTSIDE ~/Documents (a root shell from the password dialog cannot read it):
 #   cp scripts/mac-daemon-tests.sh /private/tmp/ && osascript -e 'do shell script
@@ -77,6 +77,23 @@ sleep 1; wait_on > /dev/null; sleep 1
 check "resolver files removed when the fix is off" "$(ok "$(ls /etc/resolver/discord.com > /dev/null 2>&1 || echo 0)")" "/etc/resolver: $(ls /etc/resolver 2>/dev/null | wc -l | tr -d ' ') files$( [ -d /etc/resolver ] || echo ', folder removed')"
 dnsconf > /private/tmp/dr-dns-after-fix.txt
 check "DNS configuration back to before" "$(ok "$(diff -q /private/tmp/dr-dns-on.txt /private/tmp/dr-dns-after-fix.txt > /dev/null && echo 0)")" "scutil --dns"
+
+echo "== WireGuard profile import (the socket must not read other files as root)"
+W=/private/tmp/discordroute-wg-test
+rm -f "$W"-*.conf
+ln -s /etc/master.passwd "$W-symlink.conf"
+ln /etc/hosts "$W-hardlink.conf" 2>/dev/null || cp /etc/hosts "$W-hardlink.conf"
+mkfifo "$W-fifo.conf"
+for kind in symlink hardlink fifo; do
+  out=$("$C" ctl set WireGuardConfPath="$W-$kind.conf" 2>&1)
+  check "refused: $kind" "$(ok "$(echo "$out" | grep -q '"Ok": false' && ! echo "$out" | grep -qiE 'root:|localhost' && echo 0)")" "$(echo "$out" | awk -F'"' '/"Error"/ { print $4 }')"
+done
+printf '[Interface]\nPrivateKey = yAnz5TF+lXXJte14tji3zlMNq+hd2rYUIgJBgB3fBmk=\nAddress = 172.16.0.2/32\n[Peer]\nPublicKey = bmXOC+F1FxEMF9dyiK2H5/1SUtzH0JuVo51h2wPfgyo=\nEndpoint = 162.159.192.1:2408\n' > "$W-valid.conf"
+out=$("$C" ctl set WireGuardConfPath="$W-valid.conf" 2>&1)
+check "accepted: the caller's own regular file" "$(ok "$(echo "$out" | grep -q '"Ok": true' && [ ! -e "$W-valid.conf" ] && echo 0)")" "$(echo "$out" | awk -F'"' '/"WireGuardConfPath"/ { print $4 }')"
+"$C" ctl set WireGuardConfPath= > /dev/null
+rm -f "$W"-*.conf
+sleep 1; wait_on > /dev/null
 
 if [ "$UNINSTALL" = 1 ]; then
   echo "== M-08: uninstall"

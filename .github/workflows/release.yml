@@ -1,6 +1,7 @@
 name: release
 
 # Builds, tests and publishes DiscordRoute.exe when a version tag (v1.2.3) is pushed.
+# The macos job then builds DiscordRoute.app (Apple Silicon and Intel) and attaches its zips.
 # Signing: once the project is approved by SignPath Foundation, set the repository variable
 # SIGNPATH_ORGANIZATION_ID and the secret SIGNPATH_API_TOKEN; until then the release is unsigned.
 on:
@@ -70,3 +71,46 @@ jobs:
           release/DiscordRoute.exe release/SHA256SUMS.txt
           --title 'DiscordRoute ${{ github.ref_name }}'
           --notes-file docs/RELEASE_NOTES.md
+
+  macos:
+    # Unsigned (ad-hoc) like the Windows build: see docs/MACOS.md for Gatekeeper and signing.
+    # Runs after the Windows job, which creates the release this job attaches to.
+    needs: build
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: "10.0.x"
+
+      - name: Test
+        run: dotnet test tests/DiscordRoute.Tests -c Release
+
+      - name: Build DiscordRoute.app (arm64 and x64)
+        run: |
+          v='${{ github.ref_name }}'; v="${v#v}"
+          [[ "$v" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || v=0.0.0
+          scripts/build-mac.sh arm64 "$v"
+          scripts/build-mac.sh x64 "$v"
+
+      - name: Upload build
+        uses: actions/upload-artifact@v5
+        with:
+          name: DiscordRoute-macOS
+          path: artifacts/mac/DiscordRoute-macOS-*.zip
+
+      - name: Attach to the release
+        if: startsWith(github.ref, 'refs/tags/')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag='${{ github.ref_name }}'
+          mkdir sums
+          gh release download "$tag" -R "$GITHUB_REPOSITORY" -p SHA256SUMS.txt -D sums
+          # The Windows job writes CRLF; keep one LF file that sha256sum -c and shasum -c both read.
+          tr -d '\r' < sums/SHA256SUMS.txt > SHA256SUMS.txt
+          (cd artifacts/mac && shasum -a 256 DiscordRoute-macOS-arm64.zip DiscordRoute-macOS-x64.zip) >> SHA256SUMS.txt
+          cat SHA256SUMS.txt
+          gh release upload "$tag" -R "$GITHUB_REPOSITORY" --clobber \
+            artifacts/mac/DiscordRoute-macOS-arm64.zip artifacts/mac/DiscordRoute-macOS-x64.zip SHA256SUMS.txt

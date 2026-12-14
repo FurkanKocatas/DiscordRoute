@@ -46,9 +46,24 @@ public static class BlockingProbe
     }
 
     /// <summary>DNS-over-HTTPS to Cloudflare by IP literal, so the lookup itself cannot be poisoned.</summary>
-    public static async Task<string[]> ResolveDohAsync(string host, CancellationToken ct)
+    /// <summary>DoH resolvers tried in order; some networks block 1.1.1.1 (Cloudflare JSON on /dns-query, Google JSON on /resolve).</summary>
+    public static readonly string[] DohServers = ["1.1.1.1", "1.0.0.1", "8.8.8.8"];
+
+    /// <summary>The first DoH server that answers for discord.com, or null if none does.</summary>
+    public static async Task<string?> PickDohServerAsync(CancellationToken ct)
     {
-        using var req = new HttpRequestMessage(HttpMethod.Get, $"https://1.1.1.1/dns-query?name={Uri.EscapeDataString(host)}&type=A");
+        foreach (var s in DohServers)
+        {
+            try { if ((await ResolveDohAsync("discord.com", ct, s)).Length > 0) return s; }
+            catch (Exception) when (!ct.IsCancellationRequested) { }
+        }
+        return null;
+    }
+
+    public static async Task<string[]> ResolveDohAsync(string host, CancellationToken ct, string server = "1.1.1.1")
+    {
+        var path = server.StartsWith("8.8.", StringComparison.Ordinal) ? "resolve" : "dns-query";
+        using var req = new HttpRequestMessage(HttpMethod.Get, $"https://{server}/{path}?name={Uri.EscapeDataString(host)}&type=A");
         req.Headers.Accept.ParseAdd("application/dns-json");
         using var resp = await Doh.SendAsync(req, ct);
         resp.EnsureSuccessStatusCode();

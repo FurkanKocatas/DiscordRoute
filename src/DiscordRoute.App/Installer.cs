@@ -28,9 +28,11 @@ static class Installer
         Log($"=== install {DateTime.Now:s} from {AppPaths.CurrentExe}");
         try
         {
-            // 1. Stop a running copy (upgrade path).
+            // 1. Stop a running copy (upgrade path): the service, and any tray app running from the
+            //    installed exe (it locks the file; the updater reopens it afterwards).
             StopService(AppPaths.ServiceName);
             StopService(AppPaths.ProxiFyreServiceName);
+            CloseInstalledUi();
 
             // 2. Program files.
             Directory.CreateDirectory(AppPaths.InstallDir);
@@ -153,6 +155,25 @@ static class Installer
         else TryDelete(AppPaths.InstallDir);
         Log("Uninstall complete.");
         return 0;
+    }
+
+    static void CloseInstalledUi()
+    {
+        foreach (var p in Process.GetProcessesByName("DiscordRoute"))
+        {
+            using (p)
+            {
+                try
+                {
+                    if (p.Id == Environment.ProcessId) continue;
+                    if (!string.Equals(p.MainModule?.FileName, AppPaths.InstalledExe, StringComparison.OrdinalIgnoreCase)) continue;
+                    p.Kill();
+                    p.WaitForExit(5000);
+                    Log($"Closed running app (pid {p.Id}) to replace its file.");
+                }
+                catch (Exception e) { Log($"Could not close pid {p.Id}: {e.Message}"); }
+            }
+        }
     }
 
     static string ShortcutPath =>

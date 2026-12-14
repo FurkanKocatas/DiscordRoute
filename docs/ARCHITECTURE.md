@@ -80,6 +80,17 @@ flowchart LR
 
 The user can always force a mode. Kablonet today: **DPI, TCP only**.
 
+Automatic mode in detail (each start of routing):
+
+1. Pick a DNS-over-HTTPS server that answers: 1.1.1.1, then 1.0.0.1, then 8.8.8.8.
+2. Quick probes from the service (no engine): plain TLS, TLS record split, record split sent as
+   separate TCP segments. The first that completes a handshake with discord.com wins.
+3. If none does and a WireGuard profile is set: tunnel mode.
+4. Otherwise the forged-hello ladder: sing-box is started with `tls_spoof` (a fake ClientHello for
+   `www.google.com` sent first) using `wrong-sequence`, then `wrong-md5`, then `wrong-checksum`;
+   each is kept only if an HTTPS request to discord.com succeeds through the engine.
+   These need administrator rights, which the LocalSystem service has.
+
 ## 4. DNS
 
 Discord resolves names through the Windows DNS Client service (svchost), not its own process, so

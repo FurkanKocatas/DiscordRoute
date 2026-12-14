@@ -149,6 +149,22 @@ public class EngineConfigTests
         AssertSingBoxAccepts(json);
     }
 
+    [Theory]
+    [InlineData("wrong-sequence")]
+    [InlineData("wrong-md5")]
+    [InlineData("wrong-checksum")]
+    public void Forged_hello_variants_produce_a_valid_config(string method)
+    {
+        var o = Opts(RouteMode.Dpi) with { SpoofSni = "www.google.com", SpoofMethod = method, DohServer = "8.8.8.8" };
+        var json = SingBoxConfig.Build(o);
+        var j = JsonNode.Parse(json)!;
+        var frag = j["route"]!["rules"]!.AsArray().First(r => r!["tls_record_fragment"] is not null)!;
+        Assert.Equal("www.google.com", (string?)frag["tls_spoof"]);
+        Assert.Equal(method, (string?)frag["tls_spoof_method"]);
+        Assert.Equal("8.8.8.8", (string?)j["dns"]!["servers"]![0]!["server"]);
+        AssertSingBoxAccepts(json);
+    }
+
     [Fact]
     public void Dns_namespaces_cover_each_domain_and_its_subdomains()
     {

@@ -32,6 +32,26 @@ measurements taken on the target machine (Türksat Kablonet, Istanbul colo, IPv4
   with only Discord's TCP captured, joining a voice channel reaches "Voice Connected" over the
   native UDP path, so Kablonet does not block voice UDP.
 
+### Other ISPs (published reports, Oct to Dec 2026; not tested by us)
+
+| | Türk Telekom (AS9121) | Superonline (AS34984) | Turkcell mobile (AS16135) | Vodafone |
+|---|---|---|---|---|
+| ISP resolver | poisoned (195.175.254.2) | poisoned | poisoned | poisoned |
+| Plain DNS to 8.8.8.8 / 1.0.0.1 etc. for Discord names | refused (OONI, small sample) | correct answers | correct answers | DoT blocked on mobile, DoH works |
+| TLS to Discord | reset (145 of 145, OONI) | reset or silent drop | mostly silent drop | reset |
+| TLS record split alone | works (SplitWire developer test, Dec 2026) | unconfirmed | unconfirmed | needs fake hello |
+| Reported working | record split; zapret fake ttl or multidisorder | zapret fake + md5sig; multidisorder; ByeDPI tlsrec+disorder; GoodbyeDPI -5 + DoH | zapret multidisorder, fake ttl | fake hello with a google.com ClientHello + badseq |
+| Voice | no separate block reported | reported dropping; fixed with UDP fake packets | unknown | voice stuck on "Connecting" reported |
+| WARP | reachable (TT Fiber) | one user: never worked | WireGuard works | mobile blocks WireGuard handshake |
+
+Sources: OONI Explorer raw measurements; SplitWire-Turkey code and issues #212, #219, #231, #232;
+GoodbyeDPI-Turkey #82, #163; SplitCord-Turkey engines and #18; net4people #413; DonanımHaber.
+
+Design consequences: DNS for Discord names must use DoH (port 53 to public resolvers is not
+reliable on Türk Telekom); the automatic mode needs a forged-hello fallback for Superonline and
+Vodafone style DPI (sing-box `tls_spoof` with `wrong-sequence`, `wrong-md5` or `wrong-checksum`,
+verified through the engine before it is kept); voice on Superonline/Vodafone may need a tunnel.
+
 ### Consequences for the design
 
 1. On Kablonet the bypass needs **no tunnel**: splitting the ClientHello into TLS records for

@@ -40,10 +40,10 @@ public static class DnsPolicy
     /// Compares what Windows resolves for discord.com with DoH. Disjoint answers mean the resolver
     /// lies (poisoning). Null when DoH itself fails (cannot judge).
     /// </summary>
-    public static async Task<bool?> SystemDnsPoisonedAsync(CancellationToken ct)
+    public static async Task<bool?> SystemDnsPoisonedAsync(CancellationToken ct, string dohServer = "1.1.1.1")
     {
         string[] doh;
-        try { doh = await Diagnostics.BlockingProbe.ResolveDohAsync("discord.com", ct); }
+        try { doh = await Diagnostics.BlockingProbe.ResolveDohAsync("discord.com", ct, dohServer); }
         catch (Exception) when (!ct.IsCancellationRequested) { return null; }
         if (doh.Length == 0) return null;
         try

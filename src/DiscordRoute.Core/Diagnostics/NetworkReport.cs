@@ -37,6 +37,13 @@ public static class NetworkReport
             var pick = r.DoH.FirstOrDefault();
             if (pick is not null) ips[h] = IPAddress.Parse(pick);
         }
+        var dohLine = new List<string>();
+        foreach (var s in BlockingProbe.DohServers)
+        {
+            try { dohLine.Add($"{s} {((await BlockingProbe.ResolveDohAsync("discord.com", ct, s)).Length > 0 ? "ok" : "empty")}"); }
+            catch (Exception) when (!ct.IsCancellationRequested) { dohLine.Add($"{s} FAIL"); }
+        }
+        sb.AppendLine("  DNS-over-HTTPS: " + string.Join(", ", dohLine));
         sb.AppendLine();
 
         sb.AppendLine("TLS to the real address:  plain | TCP split | record split | record+TCP split");
@@ -68,7 +75,7 @@ public static class NetworkReport
         if (blocked == 0) sb.AppendLine("  Discord is not blocked by TLS filtering here.");
         else if (fixedRecord == blocked) sb.AppendLine("  DPI bypass works (TLS record split).");
         else if (fixedRecord + fixedStrong == blocked) sb.AppendLine("  DPI bypass works (record split sent as separate TCP segments).");
-        else sb.AppendLine($"  DPI bypass does NOT get through for {blocked - fixedRecord - fixedStrong} host(s): a WireGuard/WARP profile is needed.");
+        else sb.AppendLine($"  Simple splitting does not get through for {blocked - fixedRecord - fixedStrong} host(s): the app tries forged-hello methods automatically; if those fail too, a WireGuard/WARP profile is needed.");
         sb.AppendLine(anyPoisoned
             ? "  The Windows resolver gives wrong answers for Discord: the DNS fix is needed (applied automatically)."
             : "  DNS answers are correct.");

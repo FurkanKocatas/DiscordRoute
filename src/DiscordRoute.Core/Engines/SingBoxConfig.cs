@@ -43,7 +43,10 @@ public static class SingBoxConfig
         bool FragmentAllTls = false,          // Dpi mode: fragment every captured TLS hello, not just Discord domains
         string LogLevel = "info",
         bool StrongFragment = false,          // Dpi mode: also send the TLS records as separate TCP segments (tls_fragment)
-        string? DnsListen = null);            // serve DNS for the NRPT fix on this loopback IP, port 53
+        string? DnsListen = null,             // serve DNS for the NRPT fix on this loopback IP, port 53
+        string? SpoofSni = null,              // Dpi mode: forged ClientHello with this allowed name first (tls_spoof, needs admin)
+        string? SpoofMethod = null,           // wrong-sequence | wrong-md5 | wrong-checksum | wrong-ack | wrong-timestamp
+        string DohServer = "1.1.1.1");        // DoH resolver IP used in Dpi mode (Cloudflare or Google)
 
     public const string WgTag = "wg";
     public const string DirectTag = "direct";
@@ -77,6 +80,11 @@ public static class SingBoxConfig
                 ["tls_record_fragment"] = true,
             };
             if (o.StrongFragment) fragment["tls_fragment"] = true;
+            if (o.SpoofSni is not null)
+            {
+                fragment["tls_spoof"] = o.SpoofSni;
+                if (o.SpoofMethod is not null) fragment["tls_spoof_method"] = o.SpoofMethod;
+            }
             if (!o.FragmentAllTls)
                 fragment["domain_suffix"] = new JsonArray(DiscordDomains.Select(d => (JsonNode)JsonValue.Create(d)!).ToArray());
             else
@@ -85,7 +93,7 @@ public static class SingBoxConfig
             final = DirectTag;
             dns = new JsonObject
             {
-                ["servers"] = new JsonArray { new JsonObject { ["type"] = "https", ["tag"] = "doh", ["server"] = "1.1.1.1" } },
+                ["servers"] = new JsonArray { new JsonObject { ["type"] = "https", ["tag"] = "doh", ["server"] = o.DohServer } },
                 ["final"] = "doh",
             };
         }

@@ -19,6 +19,8 @@ public sealed class RouteSettings
     public bool RouteVoiceUdp { get; set; }
     /// <summary>Discord-only DNS fix (NRPT): auto = only when the system resolver gives wrong answers for Discord; on; off.</summary>
     public string DnsFix { get; set; } = "auto";
+    /// <summary>Testing aid (not in the UI): skip the quick probes and run the forged-hello ladder.</summary>
+    public bool ForceBypassLadder { get; set; }
     /// <summary>Extra folders or executables to route like Discord (e.g. Vesktop, a portable Discord).</summary>
     public List<string> ExtraAppPaths { get; set; } = [];
     /// <summary>Last state the user chose; with TurnOnAtStartup it is restored after a reboot.</summary>
@@ -135,7 +137,7 @@ public sealed class RouteController : IAsyncDisposable
         lock (_gate)
         {
             restart = _settings.Enabled && (s.Mode != _settings.Mode || s.RouteVoiceUdp != _settings.RouteVoiceUdp || s.WireGuardConfPath != _settings.WireGuardConfPath
-                || s.DnsFix != _settings.DnsFix
+                || s.DnsFix != _settings.DnsFix || s.ForceBypassLadder != _settings.ForceBypassLadder
                 || !s.ExtraAppPaths.SequenceEqual(_settings.ExtraAppPaths, StringComparer.OrdinalIgnoreCase));
             s.Enabled = _settings.Enabled;
             _settings = Clone(s); _settings.Save(_settingsPath);
@@ -191,11 +193,61 @@ public sealed class RouteController : IAsyncDisposable
 
             try
             {
-                await using var orch = new Orchestrator(new RunOptions(
-                    mode, _engineBinDir, _runtimeDir, s.WireGuardConfPath, CaptureUdp: udp, ExtraCapturePaths: extra,
-                    FragmentAllTls: plan.FragmentAll, ProxiFyreAsService: true,
-                    StrongFragment: plan.StrongFragment, DnsListen: dnsListen), _log);
-                await orch.StartAsync(ct);
+                // Bypass variants, lightest first. Only when the quick probes all failed is there more
+                // than one: then each forged-hello method is started and kept only if discord.com
+                // actually answers through it (Superonline/Vodafone style DPI needs a fake hello).
+                var variants = plan.NeedsLadder
+                    ? new (string Name, bool Strong, string? Spoof)[]
+                      {
+                          ("record split + forged hello (wrong-sequence)", true, "wrong-sequence"),
+                          ("record split + forged hello (wrong-md5)", false, "wrong-md5"),
+                          ("record split + forged hello (wrong-checksum)", false, "wrong-checksum"),
+                      }
+                    : [("standard", plan.StrongFragment, null)];
+
+                Orchestrator? orch = null;
+                foreach (var v in variants)
+                {
+                    var candidate = new Orchestrator(new RunOptions(
+                        mode, _engineBinDir, _runtimeDir, s.WireGuardConfPath, CaptureUdp: udp, ExtraCapturePaths: extra,
+                        FragmentAllTls: plan.FragmentAll, ProxiFyreAsService: true,
+                        StrongFragment: v.Strong, DnsListen: dnsListen,
+                        SpoofSni: v.Spoof is null ? null : "www.google.com", SpoofMethod: v.Spoof, DohServer: plan.DohServer), _log);
+                    try { await candidate.StartAsync(ct); }
+                    catch (Exception e) when (variants.Length > 1 && !ct.IsCancellationRequested)
+                    {
+                        // A variant that cannot even start (e.g. spoofing unsupported here) is skipped.
+                        _log($"Bypass could not start: {v.Name} ({e.GetBaseException().Message})");
+                        await candidate.DisposeAsync();
+                        continue;
+                    }
+                    catch { await candidate.DisposeAsync(); throw; }
+                    if (variants.Length == 1) { orch = candidate; break; }
+
+                    _status = new(RouteState.Starting, mode.ToString(), "Trying " + v.Name, null, 0, udp);
+                    var h = await candidate.ProbeOnceAsync(ct);
+                    if (h.TcpOk)
+                    {
+                        _log($"Bypass works: {v.Name} ({h.TcpMs:F0} ms)");
+                        orch = candidate;
+                        detail = "DPI bypass (direct connection)";
+                        break;
+                    }
+                    _log($"Bypass failed: {v.Name} ({h.TcpError ?? "no answer"})");
+                    await candidate.DisposeAsync();
+                }
+                if (orch is null)
+                {
+                    // Nothing got through: keep the first variant running and say so.
+                    var v = variants[0];
+                    orch = new Orchestrator(new RunOptions(
+                        mode, _engineBinDir, _runtimeDir, s.WireGuardConfPath, CaptureUdp: udp, ExtraCapturePaths: extra,
+                        FragmentAllTls: true, ProxiFyreAsService: true, StrongFragment: v.Strong, DnsListen: dnsListen,
+                        SpoofSni: v.Spoof is null ? null : "www.google.com", SpoofMethod: v.Spoof, DohServer: plan.DohServer), _log);
+                    await orch.StartAsync(ct);
+                }
+
+                await using var running = orch;
                 if (dnsFix)
                 {
                     // Local DoH resolver when port 53 on 127.0.0.53 is free, else Cloudflare directly.
@@ -208,7 +260,7 @@ public sealed class RouteController : IAsyncDisposable
 
                 using var watch = CancellationTokenSource.CreateLinkedTokenSource(ct);
                 _ = WatchInstallsAsync(installs, watch);
-                await orch.MonitorAsync(sample => _status = new(RouteState.On, mode.ToString(), detail, sample, 0, udp), watch.Token)
+                await running.MonitorAsync(sample => _status = new(RouteState.On, mode.ToString(), detail, sample, 0, udp), watch.Token)
                     .ContinueWith(_ => { }, TaskScheduler.Default);
                 if (ct.IsCancellationRequested) break;
                 _log("User profiles changed: restarting engines.");
@@ -245,44 +297,51 @@ public sealed class RouteController : IAsyncDisposable
         catch (OperationCanceledException) { }
     }
     /// <summary>What the network check decided for this run.</summary>
-    sealed record Plan(RouteMode Mode, bool Udp, bool FragmentAll, bool StrongFragment, bool? DnsPoisoned, string Detail);
+    sealed record Plan(RouteMode Mode, bool Udp, bool FragmentAll, bool StrongFragment, bool? DnsPoisoned, string Detail,
+        string DohServer = "1.1.1.1", bool NeedsLadder = false);
 
     /// <summary>
-    /// Checks DNS (system resolver vs DoH) in every mode, then in Automatic mode picks the lightest
-    /// bypass that gets a Discord TLS handshake through: none, TLS record split, record split sent as
-    /// separate TCP segments, and finally the WireGuard profile if one is set.
+    /// Picks a reachable DoH server, checks DNS (system resolver vs DoH), then in Automatic mode the
+    /// lightest bypass that gets a Discord TLS handshake through: none, TLS record split, record split
+    /// sent as separate TCP segments, the WireGuard profile if one is set, and otherwise the
+    /// forged-hello ladder that is verified through the running engine.
     /// </summary>
     async Task<Plan> ChooseModeAsync(RouteSettings s, CancellationToken ct)
     {
+        var doh = await BlockingProbe.PickDohServerAsync(ct) ?? "1.1.1.1";
+        _log($"DoH server: {doh}");
         bool? poisoned = null;
-        try { poisoned = await DnsPolicy.SystemDnsPoisonedAsync(ct); }
+        try { poisoned = await DnsPolicy.SystemDnsPoisonedAsync(ct, doh); }
         catch (Exception e) when (!ct.IsCancellationRequested) { _log("DNS check failed: " + e.GetBaseException().Message); }
 
         bool hasWg = !string.IsNullOrEmpty(s.WireGuardConfPath) && File.Exists(s.WireGuardConfPath);
         switch (s.Mode)
         {
-            case "wireguard" when hasWg: return new(RouteMode.WireGuard, true, false, false, poisoned, "All Discord traffic goes through WireGuard");
-            case "wireguard": return new(RouteMode.Dpi, s.RouteVoiceUdp, false, false, poisoned, "WireGuard profile missing: using DPI bypass");
-            case "dpi": return new(RouteMode.Dpi, s.RouteVoiceUdp, false, false, poisoned, "DPI bypass (direct connection)");
+            case "wireguard" when hasWg: return new(RouteMode.WireGuard, true, false, false, poisoned, "All Discord traffic goes through WireGuard", doh);
+            case "wireguard": return new(RouteMode.Dpi, s.RouteVoiceUdp, false, false, poisoned, "WireGuard profile missing: using DPI bypass", doh);
+            case "dpi": return new(RouteMode.Dpi, s.RouteVoiceUdp, false, false, poisoned, "DPI bypass (direct connection)", doh);
         }
+
+        if (s.ForceBypassLadder)
+            return new(RouteMode.Dpi, s.RouteVoiceUdp, false, true, poisoned, "DPI bypass (forced ladder test)", doh, NeedsLadder: true);
 
         try
         {
-            var ips = await BlockingProbe.ResolveDohAsync("discord.com", ct);
+            var ips = await BlockingProbe.ResolveDohAsync("discord.com", ct, doh);
             var ip = IPAddress.Parse(ips.First());
             var plain = await BlockingProbe.CheckTlsAsync("discord.com", ip, TlsMode.Plain, ct);
-            if (plain.Ok) return new(RouteMode.Dpi, s.RouteVoiceUdp, false, false, poisoned, "Discord is not blocked here; DPI bypass kept on standby");
+            if (plain.Ok) return new(RouteMode.Dpi, s.RouteVoiceUdp, false, false, poisoned, "Discord is not blocked here; DPI bypass kept on standby", doh);
             var split = await BlockingProbe.CheckTlsAsync("discord.com", ip, TlsMode.RecordSplitAtSni, ct);
-            if (split.Ok) return new(RouteMode.Dpi, s.RouteVoiceUdp, false, false, poisoned, "DPI bypass (direct connection)");
+            if (split.Ok) return new(RouteMode.Dpi, s.RouteVoiceUdp, false, false, poisoned, "DPI bypass (direct connection)", doh);
             var strong = await BlockingProbe.CheckTlsAsync("discord.com", ip, TlsMode.RecordAndTcpSplit, ct);
-            if (strong.Ok) return new(RouteMode.Dpi, s.RouteVoiceUdp, false, true, poisoned, "DPI bypass (direct connection)");
-            if (hasWg) return new(RouteMode.WireGuard, true, false, false, poisoned, "DPI bypass does not work here: using WireGuard");
-            return new(RouteMode.Dpi, s.RouteVoiceUdp, true, true, poisoned, "DPI bypass may not work on this network; add a WireGuard profile");
+            if (strong.Ok) return new(RouteMode.Dpi, s.RouteVoiceUdp, false, true, poisoned, "DPI bypass (direct connection)", doh);
+            if (hasWg) return new(RouteMode.WireGuard, true, false, false, poisoned, "DPI bypass does not work here: using WireGuard", doh);
+            return new(RouteMode.Dpi, s.RouteVoiceUdp, true, true, poisoned, "DPI bypass may not work on this network; add a WireGuard profile", doh, NeedsLadder: true);
         }
         catch (Exception e) when (!ct.IsCancellationRequested)
         {
             _log("Network check failed, defaulting to DPI mode: " + e.GetBaseException().Message);
-            return new(RouteMode.Dpi, s.RouteVoiceUdp, false, false, poisoned, "DPI bypass (direct connection)");
+            return new(RouteMode.Dpi, s.RouteVoiceUdp, false, false, poisoned, "DPI bypass (direct connection)", doh);
         }
     }
 

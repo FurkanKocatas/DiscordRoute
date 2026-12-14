@@ -22,7 +22,10 @@ public sealed record RunOptions(
     bool ProxiFyreAsService = false, // DiscordRoute runs as a service: drive ProxiFyreService through SCM
     TimeSpan? SampleInterval = null,
     bool StrongFragment = false,  // Dpi mode: TLS records also split across TCP segments
-    string? DnsListen = null);    // serve Discord DNS on this loopback IP (NRPT fix)
+    string? DnsListen = null,     // serve Discord DNS on this loopback IP (NRPT fix)
+    string? SpoofSni = null,      // Dpi mode: forged ClientHello first (tls_spoof)
+    string? SpoofMethod = null,
+    string DohServer = "1.1.1.1");
 
 /// <summary>Written while running so unelevated tools (verify, tray later) can find the session.</summary>
 public sealed record SessionState(
@@ -81,7 +84,8 @@ public sealed class Orchestrator : IAsyncDisposable
         var sbConfig = Path.Combine(_o.RuntimeDir, "sing-box.json");
         await File.WriteAllTextAsync(sbConfig, SingBoxConfig.Build(new SingBoxConfig.Options(
             _o.Mode, socksPort, user, pass, clashPort, secret, Path.Combine(_o.RuntimeDir, "sing-box.log"),
-            wg, wgIp, _o.FragmentAllTls, StrongFragment: _o.StrongFragment, DnsListen: _o.DnsListen)), ct);
+            wg, wgIp, _o.FragmentAllTls, StrongFragment: _o.StrongFragment, DnsListen: _o.DnsListen,
+            SpoofSni: _o.SpoofSni, SpoofMethod: _o.SpoofMethod, DohServer: _o.DohServer)), ct);
 
         await CheckSingBoxConfigAsync(sbExe, sbConfig, ct);
         _singBox = new EngineProcess("sing-box", sbExe, ["run", "-c", sbConfig, "-D", _o.RuntimeDir], _o.RuntimeDir, _job, LogEngine);
@@ -118,6 +122,9 @@ public sealed class Orchestrator : IAsyncDisposable
             _singBox.Pid, _proxiFyre?.Pid, capture, _o.CaptureUdp, DateTimeOffset.Now);
         await File.WriteAllTextAsync(StatePath, JsonSerializer.Serialize(_state, new JsonSerializerOptions { WriteIndented = true }), ct);
     }
+
+    /// <summary>One health sample right after start: used to verify a bypass variant actually reaches Discord.</summary>
+    public Task<HealthSample> ProbeOnceAsync(CancellationToken ct) => _health!.SampleAsync(EngineUsage, udpProbes: 1, ct);
 
     /// <summary>Runs until cancelled: health samples, engine restart with backoff, tunnel re-handshake on repeated failure.</summary>
     public async Task MonitorAsync(Action<HealthSample> onSample, CancellationToken ct)

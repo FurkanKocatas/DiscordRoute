@@ -1,8 +1,12 @@
+# Build output
 bin/
 obj/
-artifacts/
-engines/bin/
-engines/downloads/
-*.user
 .vs/
-runtime/
+*.user
+
+# Local-only folders at the repository root (anchored: "runtime/" alone also matched
+# src/DiscordRoute.Core/Runtime/ on Windows, which is case-insensitive)
+/artifacts/
+/runtime/
+/engines/bin/
+/engines/downloads/

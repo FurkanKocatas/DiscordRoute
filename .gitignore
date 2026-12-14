@@ -10,3 +10,6 @@ obj/
 /runtime/
 /engines/bin/
 /engines/downloads/
+# macOS build output
+/mac/DiscordRouteMenu/.build/
+/mac/DiscordRouteMenu/.swiftpm/

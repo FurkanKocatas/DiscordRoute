@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Net;
 using System.Net.Sockets;
+using System.Runtime.Versioning;
 using DiscordRoute.Core.Engines;
 
 namespace DiscordRoute.Core.Runtime;
@@ -37,7 +38,7 @@ public static class DnsPolicy
     }
 
     /// <summary>
-    /// Compares what Windows resolves for discord.com with DoH. Disjoint answers mean the resolver
+    /// Compares what the system resolver returns for discord.com with DoH. Disjoint answers mean the resolver
     /// lies (poisoning). Null when DoH itself fails (cannot judge).
     /// </summary>
     public static async Task<bool?> SystemDnsPoisonedAsync(CancellationToken ct, string dohServer = "1.1.1.1")
@@ -54,6 +55,7 @@ public static class DnsPolicy
         catch (SocketException) { return true; } // resolver refuses Discord: treat as blocked
     }
 
+    [SupportedOSPlatform("windows")]
     public static void Apply(string nameServer)
     {
         Remove();
@@ -61,15 +63,18 @@ public static class DnsPolicy
         RunPowerShell($"Add-DnsClientNrptRule -Namespace {ns} -NameServers '{nameServer}' -Comment '{Tag}' -DisplayName '{Tag}' | Out-Null; Clear-DnsClientCache");
     }
 
+    [SupportedOSPlatform("windows")]
     public static void Remove() =>
         RunPowerShell($"Get-DnsClientNrptRule | Where-Object {{ $_.Comment -eq '{Tag}' }} | ForEach-Object {{ Remove-DnsClientNrptRule -Name $_.Name -Force }}; Clear-DnsClientCache");
 
+    [SupportedOSPlatform("windows")]
     public static bool IsApplied()
     {
         var o = RunPowerShell($"@(Get-DnsClientNrptRule | Where-Object {{ $_.Comment -eq '{Tag}' }}).Count");
         return int.TryParse(o.Trim(), out var n) && n > 0;
     }
 
+    [SupportedOSPlatform("windows")]
     static string RunPowerShell(string command)
     {
         var psi = new ProcessStartInfo("powershell.exe") { UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true };

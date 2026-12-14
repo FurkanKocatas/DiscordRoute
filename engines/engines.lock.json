@@ -3,6 +3,7 @@
     {
       "name": "sing-box",
       "version": "1.14.9",
+      "platform": "win-x64",
       "url": "https://github.com/SagerNet/sing-box/releases/download/v1.14.9/sing-box-1.14.9-windows-amd64.zip",
       "sha256": "51FE912F6B357ACA1863A747E9E521603C922FDC1557EECBEF5F1271186C76F1",
       "license": "GPL-3.0-or-later (plus name-use clause)",
@@ -11,8 +12,31 @@
       "extractTo": "sing-box"
     },
     {
+      "name": "sing-box",
+      "version": "1.14.9",
+      "platform": "osx-arm64",
+      "url": "https://github.com/SagerNet/sing-box/releases/download/v1.14.9/sing-box-1.14.9-darwin-arm64.tar.gz",
+      "sha256": "EABDE74438348B7E4566515EB76A7B575578FD38578189ECBD98586E50C462B5",
+      "license": "GPL-3.0-or-later (plus name-use clause)",
+      "licenseUrl": "https://github.com/SagerNet/sing-box/blob/v1.14.9/LICENSE",
+      "notes": "Upstream publishes no checksum file or signature. Pin = GitHub release asset digest (sha256) of the v1.14.9 release, read 2026-12-14. Go ad-hoc signs darwin binaries, so it runs on Apple Silicon without a Developer ID. Run as a separate process, unmodified.",
+      "extractTo": "sing-box"
+    },
+    {
+      "name": "sing-box",
+      "version": "1.14.9",
+      "platform": "osx-x64",
+      "url": "https://github.com/SagerNet/sing-box/releases/download/v1.14.9/sing-box-1.14.9-darwin-amd64.tar.gz",
+      "sha256": "FD04B6A862E146E63D0669D2F94D390E128023A6A0290F25A16F243457D1A4C6",
+      "license": "GPL-3.0-or-later (plus name-use clause)",
+      "licenseUrl": "https://github.com/SagerNet/sing-box/blob/v1.14.9/LICENSE",
+      "notes": "Upstream publishes no checksum file or signature. Pin = GitHub release asset digest (sha256) of the v1.14.9 release, read 2026-12-14. Go ad-hoc signs darwin binaries, so it runs on Apple Silicon without a Developer ID. Run as a separate process, unmodified.",
+      "extractTo": "sing-box"
+    },
+    {
       "name": "proxifyre",
       "version": "2.10.0",
+      "platform": "win-x64",
       "url": "https://github.com/wiresock/proxifyre/releases/download/v2.10.0/ProxiFyre-v2.10.0-x64.zip",
       "sha256": "52A1EA31F771CC8ACA89D736410B49024ADF97F4E82E22EE0096E8AF5E688944",
       "sha256Url": "https://github.com/wiresock/proxifyre/releases/download/v2.10.0/ProxiFyre-v2.10.0-x64.zip.sha256",
@@ -24,6 +48,7 @@
     {
       "name": "windows-packet-filter",
       "version": "3.6.2.1",
+      "platform": "win-x64",
       "url": "https://github.com/wiresock/ndisapi/releases/download/v3.6.2/Windows.Packet.Filter.3.6.2.1.x64.msi",
       "sha256": "9C388C0B7F189F7FA98720BAE2CAECF7D64F30910838B80B438ECF8956B8502C",
       "signerContains": "O=The Anti-Cloud Corporation",
@@ -34,6 +59,7 @@
     {
       "name": "wgcf",
       "version": "2.3.1",
+      "platform": "win-x64",
       "url": "https://github.com/ViRb3/wgcf/releases/download/v2.3.1/wgcf_2.3.1_windows_amd64.exe",
       "sha256": "E222FD9443D7CB3264D825A3E86967797FC9C938507C5D93E3CC21E4AED11DCC",
       "license": "MIT",

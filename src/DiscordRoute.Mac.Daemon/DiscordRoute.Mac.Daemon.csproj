@@ -1,0 +1,14 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- macOS background part: the launchd daemon (root), plus install/uninstall and test commands. Published as one self-contained file by scripts/build-mac.sh. -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <AssemblyName>discordrouted</AssemblyName>
+    <RootNamespace>DiscordRoute.Mac</RootNamespace>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <InvariantGlobalization>true</InvariantGlobalization>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\DiscordRoute.Core\DiscordRoute.Core.csproj" />
+    <EmbeddedResource Include="..\..\engines\engines.lock.json" LogicalName="engines.lock.json" />
+  </ItemGroup>
+</Project>

@@ -1,4 +1,5 @@
 using System.IO.Compression;
+using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Text.Json;
 using System.Text.Json.Serialization;
@@ -10,6 +11,8 @@ public sealed class EngineArtifact
 {
     public required string Name { get; init; }
     public required string Version { get; init; }
+    /// <summary>.NET runtime identifier the binary is for: win-x64, osx-arm64 or osx-x64.</summary>
+    public required string Platform { get; init; }
     public required string Url { get; init; }
     /// <summary>Pinned SHA256 (hex). Empty means "not pinned yet": fetch refuses unless --pin is given.</summary>
     public string Sha256 { get; set; } = "";
@@ -27,6 +30,22 @@ public sealed class EngineArtifact
 public sealed class EngineLock
 {
     public List<EngineArtifact> Artifacts { get; init; } = [];
+
+    /// <summary>
+    /// Lock file platform of this machine. Windows builds are x64 only (as before the lock file had
+    /// platforms); on macOS the native architecture is used, so an x64 app under Rosetta still gets
+    /// the arm64 engine.
+    /// </summary>
+    public static string CurrentPlatform =>
+        OperatingSystem.IsWindows() ? "win-x64"
+        : OperatingSystem.IsMacOS() ? (RuntimeInformation.OSArchitecture == Architecture.Arm64 ? "osx-arm64" : "osx-x64")
+        : "unsupported";
+
+    /// <summary>Every artifact pinned for one platform.</summary>
+    public IEnumerable<EngineArtifact> For(string platform) => Artifacts.Where(a => a.Platform == platform);
+
+    /// <summary>The one artifact with this name for this platform; throws when it is missing or listed twice.</summary>
+    public EngineArtifact Get(string name, string platform) => Artifacts.Single(a => a.Name == name && a.Platform == platform);
 
     static readonly JsonSerializerOptions Json = new()
     {
@@ -84,12 +103,14 @@ public sealed class EngineFetcher(string engineDir, HttpClient http)
             var pinOk = a.Sha256.Equals(hash, StringComparison.OrdinalIgnoreCase);
 
             Authenticode.Result? sig = null;
-            if (a.SignerContains is not null)
+            if (a.SignerContains is not null && OperatingSystem.IsWindows())
                 sig = Authenticode.Verify(file);
 
             string? err = null;
             if (!pinOk) err = string.IsNullOrEmpty(a.Sha256) ? "not pinned (run with --pin after reviewing)" : "SHA256 does not match the pinned value";
             else if (sidecarOk == false) err = "SHA256 does not match the publisher's checksum file";
+            else if (a.SignerContains is not null && sig is null)
+                err = "Authenticode can only be checked on Windows";
             else if (sig is not null && (!sig.Valid || sig.Subject?.Contains(a.SignerContains!, StringComparison.OrdinalIgnoreCase) != true))
                 err = $"Authenticode check failed (status 0x{sig.Status:X8}, signer '{sig.Subject}')";
 

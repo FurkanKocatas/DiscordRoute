@@ -1,5 +1,6 @@
 using System.Net;
 using System.Net.Sockets;
+using System.Runtime.Versioning;
 using System.Security.Cryptography;
 using System.Text.Json;
 using DiscordRoute.Core.Discord;
@@ -37,6 +38,7 @@ public sealed record SessionState(
 /// PoC supervisor: generates configs, runs sing-box then ProxiFyre inside a kill-on-close job,
 /// restarts a dead engine with backoff, samples health, and tears down in reverse order.
 /// </summary>
+[SupportedOSPlatform("windows")]
 public sealed class Orchestrator : IAsyncDisposable
 {
     readonly RunOptions _o;

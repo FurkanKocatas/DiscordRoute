@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Runtime.Versioning;
 using Microsoft.Win32;
 
 namespace DiscordRoute.Core.Discord;
@@ -21,6 +22,7 @@ public sealed record DiscordProcess(int Pid, string Name, string? Path, string? 
 /// Finds Discord installations for every local user profile and the processes running from them.
 /// Works unelevated for the current user; a LocalSystem service sees all profiles.
 /// </summary>
+[SupportedOSPlatform("windows")]
 public static class DiscordLocator
 {
     public static readonly string[] Flavors = ["Discord", "DiscordPTB", "DiscordCanary", "DiscordDevelopment"];

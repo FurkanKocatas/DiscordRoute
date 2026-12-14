@@ -217,7 +217,8 @@ desired state before applying the new state.
 ## 10. Binary integrity and licensing
 
 `engines/engines.lock.json` pins version, URL, SHA256 and, where signed, the Authenticode signer of
-each third-party binary. `fetch` refuses any mismatch and deletes the file. Nothing third-party is
+each third-party binary, per platform (`win-x64`, `osx-arm64`, `osx-x64`; each machine fetches only
+its own). `fetch` refuses any mismatch and deletes the file. Nothing third-party is
 committed or redistributed; see RESEARCH.md section 8.
 
 ## 11. Risks and open questions

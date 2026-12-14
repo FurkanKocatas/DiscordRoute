@@ -78,7 +78,7 @@ public static class BlockingProbe
     public static async Task<TlsResult> CheckTlsAsync(string host, IPAddress ip, TlsMode mode, CancellationToken ct)
     {
         var sw = Stopwatch.StartNew();
-        using var sock = new Socket(ip.AddressFamily, SocketType.Stream, ProtocolType.Tcp) { NoDelay = true };
+        using var sock = DirectSockets.Apply(new Socket(ip.AddressFamily, SocketType.Stream, ProtocolType.Tcp) { NoDelay = true });
         try
         {
             using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);

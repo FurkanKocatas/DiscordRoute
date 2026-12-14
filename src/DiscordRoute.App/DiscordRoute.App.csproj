@@ -1,6 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <!-- One executable: UI (default), Windows service (arg: service), installer (args: install, uninstall). -->
   <PropertyGroup>
+    <TargetFramework>net10.0-windows</TargetFramework>
     <OutputType>WinExe</OutputType>
     <AssemblyName>DiscordRoute</AssemblyName>
     <RootNamespace>DiscordRoute.App</RootNamespace>

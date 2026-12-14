@@ -16,8 +16,10 @@ public enum RouteMode
 /// Builds a sing-box 1.14 config (format checked against the v1.14.9 tag: endpoints, rule actions,
 /// new DNS server format; legacy inbound sniff fields are rejected by 1.14 and are not used).
 ///
-/// Only a SOCKS inbound on loopback is created: no TUN, no routes, no system proxy, no DNS change,
-/// so sing-box leaves nothing behind if it is killed.
+/// Windows: only a SOCKS inbound on loopback is created (ProxiFyre captures Discord's processes):
+/// no TUN, no routes, no system proxy, no DNS change, so sing-box leaves nothing behind if killed.
+/// macOS (<see cref="Options.Tun"/> set): a TUN inbound is added that carries only Discord's address
+/// ranges; its utun interface and routes belong to the sing-box process and vanish with it.
 /// </summary>
 public static class SingBoxConfig
 {
@@ -46,17 +48,29 @@ public static class SingBoxConfig
         string? DnsListen = null,             // serve DNS for the NRPT fix on this loopback IP, port 53
         string? SpoofSni = null,              // Dpi mode: forged ClientHello with this allowed name first (tls_spoof, needs admin)
         string? SpoofMethod = null,           // wrong-sequence | wrong-md5 | wrong-checksum | wrong-ack | wrong-timestamp
-        string DohServer = "1.1.1.1");        // DoH resolver IP used in Dpi mode (Cloudflare or Google)
+        string DohServer = "1.1.1.1",         // DoH resolver IP used in Dpi mode (Cloudflare or Google)
+        TunOptions? Tun = null,               // macOS: capture by destination through a TUN (null on Windows)
+        int DnsListenPort = 53);              // port of the DNS inbound (NRPT needs 53; macOS resolver files can name another)
+
+    /// <summary>
+    /// macOS capture: a TUN with auto_route limited to <paramref name="RouteAddresses"/>, so only those
+    /// destinations enter sing-box and every other route stays as it is. <paramref name="Address"/> is the
+    /// TUN's own point-to-point network (198.18.0.0/15 is reserved for benchmarks, so no LAN uses it).
+    /// </summary>
+    public sealed record TunOptions(IReadOnlyList<string> RouteAddresses, string Address = "198.18.0.1/30");
 
     public const string WgTag = "wg";
     public const string DirectTag = "direct";
     public const string SocksTag = "socks-in";
     public const string DnsTag = "dns-in";
+    public const string TunTag = "tun-in";
 
     public static string Build(Options o)
     {
         if (o.Mode == RouteMode.WireGuard && (o.WireGuard is null || o.WireGuardEndpointIp is null))
             throw new ArgumentException("WireGuard mode needs a parsed config and a resolved endpoint IP");
+        if (o.Tun is { RouteAddresses.Count: 0 })
+            throw new ArgumentException("a TUN without route addresses would capture nothing");
 
         var rules = new JsonArray();
         if (o.DnsListen is not null)
@@ -64,7 +78,7 @@ public static class SingBoxConfig
         foreach (var r in new JsonArray
         {
             // Sniff first so domain rules can match the TLS SNI / QUIC / HTTP host of IP-only connections.
-            new JsonObject { ["inbound"] = SocksTag, ["action"] = "sniff" },
+            new JsonObject { ["inbound"] = o.Tun is null ? (JsonNode)SocksTag : new JsonArray(SocksTag, TunTag), ["action"] = "sniff" },
         }.ToArray()) rules.Add(r!.DeepClone());
 
         JsonArray endpoints = [];
@@ -159,13 +173,28 @@ public static class SingBoxConfig
             },
         };
         if (endpoints.Count > 0) root["endpoints"] = endpoints;
+        if (o.Tun is not null)
+        {
+            // SOCKS stays too: the health monitor measures ping and loss through it.
+            root["inbounds"]!.AsArray().Add(new JsonObject
+            {
+                ["type"] = "tun",
+                ["tag"] = TunTag,
+                ["address"] = new JsonArray(o.Tun.Address),
+                ["auto_route"] = true,
+                ["strict_route"] = false,
+                ["route_address"] = new JsonArray(o.Tun.RouteAddresses.Select(a => (JsonNode)JsonValue.Create(a)!).ToArray()),
+            });
+            // sing-box's own connections must leave through the physical interface, not loop into the TUN.
+            root["route"]!["auto_detect_interface"] = true;
+        }
         if (o.DnsListen is not null)
             root["inbounds"]!.AsArray().Add(new JsonObject
             {
                 ["type"] = "direct",
                 ["tag"] = DnsTag,
                 ["listen"] = o.DnsListen,
-                ["listen_port"] = 53,
+                ["listen_port"] = o.DnsListenPort,
             });
         return root.ToJsonString(new JsonSerializerOptions { WriteIndented = true });
     }

@@ -1,6 +1,7 @@
 using System.ComponentModel;
 using System.Diagnostics;
 using System.Runtime.InteropServices;
+using System.Runtime.Versioning;
 using static DiscordRoute.Core.Native;
 
 namespace DiscordRoute.Core.Engines;
@@ -10,6 +11,7 @@ namespace DiscordRoute.Core.Engines;
 /// (crash, kill, power-loss restart of the service) Windows terminates the engines too and no
 /// orphan keeps capturing traffic.
 /// </summary>
+[SupportedOSPlatform("windows")]
 public sealed class JobObject : IDisposable
 {
     readonly IntPtr _handle;
@@ -33,6 +35,7 @@ public sealed class JobObject : IDisposable
 }
 
 /// <summary>A supervised engine child (sing-box, ProxiFyre) with captured output and resource sampling.</summary>
+[SupportedOSPlatform("windows")]
 public sealed class EngineProcess : IEngine
 {
     readonly ProcessStartInfo _psi;

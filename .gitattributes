@@ -1,0 +1,6 @@
+# Normalize text files to LF in the repository; Windows checkouts get CRLF where it matters.
+* text=auto
+*.ps1 text eol=crlf
+*.cmd text eol=crlf
+*.ico binary
+*.png binary

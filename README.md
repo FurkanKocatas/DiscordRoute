@@ -1,0 +1,93 @@
+# DiscordRoute
+
+Routes only the Discord desktop app around ISP blocking on Windows, leaving every other application
+and game on the original connection. Built for Turkish ISPs (tested on Türksat Kablonet).
+
+**[Download the latest DiscordRoute.exe](https://github.com/FurkanKocatas/DiscordRoute/releases/latest)**
+(Windows 10/11, x64)
+
+## Türkçe
+
+DiscordRoute, Discord masaüstü uygulamasını engelin etrafından yönlendirir; diğer uygulamalar ve
+oyunlar normal bağlantınızı kullanmaya devam eder. Sistem proxy'si, route veya ağ bağdaştırıcısı DNS
+ayarı değiştirilmez.
+
+1. [Son sürümden](https://github.com/FurkanKocatas/DiscordRoute/releases/latest) `DiscordRoute.exe`
+   dosyasını indirip çalıştırın. "Windows protected your PC" uyarısında **More info → Run anyway**.
+2. Ortadaki büyük düğmeye tıklayın; tek seferlik kurulum yönetici izni ister (UAC).
+3. Düğme maviye dönünce Discord'u açın. Ayarlar (dişli simgesi) içinden dili Türkçe yapabilirsiniz.
+
+Çalışmazsa: **Ayarlar → TANILAMA → Ağ testi → Başlat**, sonra **Raporu kopyala** ile raporu gönderin.
+
+## How it works (short)
+
+ProxiFyre (Windows Packet Filter driver) captures packets from processes under Discord's install
+folders and hands them to sing-box on a loopback SOCKS5 port. sing-box either sends them directly
+with the TLS ClientHello split into TLS records (**DPI mode**), or through WireGuard (**tunnel mode**:
+Cloudflare WARP or your own `.conf`). If the ISP's resolver poisons Discord's names, a Discord-only
+DNS rule (Windows NRPT) sends just those names to sing-box's DNS-over-HTTPS resolver. No system proxy,
+routes or adapter DNS are changed.
+
+- Architecture: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)
+- Research, measurements, engine evaluation, licenses: [docs/RESEARCH.md](docs/RESEARCH.md)
+- Test plan and results: [docs/INTEGRATION-TESTS.md](docs/INTEGRATION-TESTS.md)
+
+## Use
+
+1. Run `DiscordRoute.exe`. After installation it is in the Start Menu.
+2. Click the big power button. The first time, Windows asks for administrator rights once: the
+   installer copies the app to `C:\Program Files\DiscordRoute`, downloads and verifies the engines,
+   adds one firewall rule for ProxiFyre and registers the `DiscordRoute` service.
+3. The tray icon shows the state: blurple on, grey off, amber retrying. Windows 11 puts new icons
+   in the hidden-icons flyout; to pin it, use **Settings → Personalization → Taskbar → Other system tray icons**.
+4. Settings (gear icon): language (English / Türkçe), open at sign-in, turn on when Windows starts,
+   close to tray, method (Automatic / DPI bypass / WireGuard profile), route voice through the engine,
+   network check.
+5. Uninstall from Settings. The packet filter driver stays unless you run
+   `"C:\Program Files\DiscordRoute\DiscordRoute.exe" uninstall --remove-driver` elevated.
+
+## Build
+
+Requires the .NET 10 SDK.
+
+```powershell
+dotnet build DiscordRoute.slnx
+dotnet test DiscordRoute.slnx
+dotnet publish src/DiscordRoute.App -c Release -o artifacts/app      # single self-contained DiscordRoute.exe
+```
+
+Releases are built by GitHub Actions ([.github/workflows/release.yml](.github/workflows/release.yml))
+when a `v*` tag is pushed. Developer tools (CLI, probe, test scripts) are described in
+[docs/INTEGRATION-TESTS.md](docs/INTEGRATION-TESTS.md).
+
+## Third-party components
+
+Not bundled. The installer downloads them from their official releases and checks each against the
+SHA256 (and, where signed, the Authenticode signer) pinned in `engines/engines.lock.json`.
+
+| Component | Version | License |
+|---|---|---|
+| sing-box | 1.14.9 | GPL-3.0-or-later |
+| ProxiFyre | 2.10.0 | AGPL-3.0 |
+| Windows Packet Filter driver | 3.6.2.1 | Free for personal, educational, non-profit use |
+
+## Code signing policy
+
+Free code signing provided by [SignPath.io](https://about.signpath.io), certificate by
+[SignPath Foundation](https://signpath.org) (once the project is approved; until then releases are unsigned).
+
+- Committers and reviewers: [Furkan Kocataş](https://github.com/FurkanKocatas)
+- Approvers: [Furkan Kocataş](https://github.com/FurkanKocatas)
+- Every release is built from this repository by GitHub Actions; no locally built binary is signed.
+
+## Privacy
+
+DiscordRoute does not collect or send any data about you. The only network requests it makes itself:
+downloading the engines from their official GitHub releases during installation; DNS-over-HTTPS
+lookups of Discord's names at Cloudflare (1.1.1.1); periodic health checks to `discord.com` and a
+UDP DNS query to 1.1.1.1 through the engine; and, only when you run the network check, a request to
+`cloudflare.com/cdn-cgi/trace` (its report shows the Cloudflare location code, not your IP address).
+
+## License
+
+[MIT](LICENSE)

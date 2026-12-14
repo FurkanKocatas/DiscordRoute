@@ -1,0 +1,11 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/DiscordRoute.App/DiscordRoute.App.csproj" />
+    <Project Path="src/DiscordRoute.Cli/DiscordRoute.Cli.csproj" />
+    <Project Path="src/DiscordRoute.Core/DiscordRoute.Core.csproj" />
+    <Project Path="src/DiscordRoute.Probe/DiscordRoute.Probe.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/DiscordRoute.Tests/DiscordRoute.Tests.csproj" />
+  </Folder>
+</Solution>

@@ -1,0 +1,11 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <AssemblyName>discordroute</AssemblyName>
+    <RootNamespace>DiscordRoute.Cli</RootNamespace>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\DiscordRoute.Core\DiscordRoute.Core.csproj" />
+  </ItemGroup>
+</Project>

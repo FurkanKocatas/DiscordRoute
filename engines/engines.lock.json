@@ -1,0 +1,44 @@
+{
+  "artifacts": [
+    {
+      "name": "sing-box",
+      "version": "1.14.9",
+      "url": "https://github.com/SagerNet/sing-box/releases/download/v1.14.9/sing-box-1.14.9-windows-amd64.zip",
+      "sha256": "51FE912F6B357ACA1863A747E9E521603C922FDC1557EECBEF5F1271186C76F1",
+      "license": "GPL-3.0-or-later (plus name-use clause)",
+      "licenseUrl": "https://github.com/SagerNet/sing-box/blob/v1.14.9/LICENSE",
+      "notes": "Upstream publishes no checksum file or signature. Pin = GitHub release asset digest (sha256) shown on the v1.14.9 release page, 2026-12-14. Run as a separate process, unmodified.",
+      "extractTo": "sing-box"
+    },
+    {
+      "name": "proxifyre",
+      "version": "2.10.0",
+      "url": "https://github.com/wiresock/proxifyre/releases/download/v2.10.0/ProxiFyre-v2.10.0-x64.zip",
+      "sha256": "52A1EA31F771CC8ACA89D736410B49024ADF97F4E82E22EE0096E8AF5E688944",
+      "sha256Url": "https://github.com/wiresock/proxifyre/releases/download/v2.10.0/ProxiFyre-v2.10.0-x64.zip.sha256",
+      "license": "AGPL-3.0",
+      "licenseUrl": "https://github.com/wiresock/proxifyre/blob/v2.10.0/LICENSE",
+      "notes": "Deliberately unsigned upstream. Checked against the pinned GitHub digest and the publisher's .sha256 file. Needs .NET Framework 4.7.2+, VC++ 2015-2022 x64 14.44+ and the Windows Packet Filter driver 3.6.1 to below 4.0. Run as a separate process, unmodified.",
+      "extractTo": "proxifyre"
+    },
+    {
+      "name": "windows-packet-filter",
+      "version": "3.6.2.1",
+      "url": "https://github.com/wiresock/ndisapi/releases/download/v3.6.2/Windows.Packet.Filter.3.6.2.1.x64.msi",
+      "sha256": "9C388C0B7F189F7FA98720BAE2CAECF7D64F30910838B80B438ECF8956B8502C",
+      "signerContains": "O=The Anti-Cloud Corporation",
+      "license": "Driver binary: free for personal use, educational research and non-profit organizations; commercial redistribution needs a license from NT Kernel Resources. ndisapi library: MIT.",
+      "licenseUrl": "https://www.ntkernel.com/windows-packet-filter/licensing/",
+      "notes": "Authenticode signer observed 2026-12-14: CN=The Anti-Cloud Corporation (EV, Pennsylvania US), valid chain. Kernel NDIS filter (ndisrd.sys) used by ProxiFyre. Never bundled: downloaded from the official release at install time, like ProxiFyre's own installer does. Uninstall: msiexec /x {4EC4289E-7F4B-424C-8EA9-B7AC9850FFBE} /qn"
+    },
+    {
+      "name": "wgcf",
+      "version": "2.3.1",
+      "url": "https://github.com/ViRb3/wgcf/releases/download/v2.3.1/wgcf_2.3.1_windows_amd64.exe",
+      "sha256": "E222FD9443D7CB3264D825A3E86967797FC9C938507C5D93E3CC21E4AED11DCC",
+      "license": "MIT",
+      "licenseUrl": "https://github.com/ViRb3/wgcf/blob/master/LICENSE",
+      "notes": "Optional. Only used to register a Cloudflare WARP device (needs the user's acceptance of the WARP terms). Registration requires an Android-like TLS fingerprint that .NET HttpClient cannot produce, which is why the official tool is used."
+    }
+  ]
+}

@@ -1,0 +1,35 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- One executable: UI (default), Windows service (arg: service), installer (args: install, uninstall). -->
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <AssemblyName>DiscordRoute</AssemblyName>
+    <RootNamespace>DiscordRoute.App</RootNamespace>
+    <UseWPF>true</UseWPF>
+    <UseWindowsForms>true</UseWindowsForms>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <ApplicationIcon>Assets\app.ico</ApplicationIcon>
+    <EnableDefaultApplicationDefinition>false</EnableDefaultApplicationDefinition>
+    <StartupObject>DiscordRoute.App.Program</StartupObject>
+    <RuntimeIdentifier>win-x64</RuntimeIdentifier>
+    <SelfContained>true</SelfContained>
+    <PublishSingleFile>true</PublishSingleFile>
+    <IncludeNativeLibrariesForSelfExtract>true</IncludeNativeLibrariesForSelfExtract>
+    <EnableCompressionInSingleFile>true</EnableCompressionInSingleFile>
+    <!-- WPF needs culture data: two-way bindings (e.g. a ComboBox opening) call XmlLanguage.GetSpecificCulture,
+         which throws in invariant mode. Windows supplies ICU, so this costs no extra size. -->
+    <InvariantGlobalization>false</InvariantGlobalization>
+  </PropertyGroup>
+  <ItemGroup>
+    <Using Remove="System.Windows.Forms" />
+    <Using Remove="System.Drawing" />
+    <Using Include="System.IO" />
+    <Using Include="System.Net.Http" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\DiscordRoute.Core\DiscordRoute.Core.csproj" />
+    <EmbeddedResource Include="..\..\engines\engines.lock.json" LogicalName="engines.lock.json" />
+    <EmbeddedResource Include="Assets\app.ico" LogicalName="app.ico" />
+    <EmbeddedResource Include="Assets\off.ico" LogicalName="off.ico" />
+    <EmbeddedResource Include="Assets\error.ico" LogicalName="error.ico" />
+  </ItemGroup>
+</Project>

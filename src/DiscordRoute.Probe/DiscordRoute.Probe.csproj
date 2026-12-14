@@ -1,0 +1,14 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Tiny routing probe. Published as two copies with different names: one listed in the
+       capture engine's app list (tunneled), one not (control). Both report what they see. -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <AssemblyName>drprobe</AssemblyName>
+    <RootNamespace>DiscordRoute.Probe</RootNamespace>
+    <PublishSingleFile>true</PublishSingleFile>
+    <SelfContained>true</SelfContained>
+    <RuntimeIdentifier>win-x64</RuntimeIdentifier>
+    <PublishTrimmed>true</PublishTrimmed>
+    <EnableCompressionInSingleFile>true</EnableCompressionInSingleFile>
+  </PropertyGroup>
+</Project>

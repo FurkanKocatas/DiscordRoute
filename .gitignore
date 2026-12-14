@@ -1,0 +1,8 @@
+bin/
+obj/
+artifacts/
+engines/bin/
+engines/downloads/
+*.user
+.vs/
+runtime/

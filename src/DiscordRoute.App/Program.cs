@@ -24,6 +24,7 @@ static class Program
         }
 
         Loc.Set(UserPrefs.Language ?? Loc.DefaultLanguage());
+        if (Updater.HandOffOrUpgrade(args)) return 0;
 
         // UI: single instance. A second launch just brings the first window forward.
         using var mutex = new Mutex(true, @"Local\DiscordRoute.UI", out bool first);

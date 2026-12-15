@@ -1,6 +1,10 @@
 import AppKit
 import CryptoKit
 import Foundation
+import os
+
+/// Update steps in the unified log (Console, or: log show --predicate 'subsystem == "io.github.furkankocatas.discordroute"').
+private let updateLog = Logger(subsystem: "io.github.furkankocatas.discordroute", category: "update")
 
 /// Update notifier, like the Windows app's (src/DiscordRoute.App/UpdateService.cs).
 ///
@@ -83,6 +87,8 @@ final class Updater: ObservableObject {
         phase = .checking
         do {
             let version = try await ReleaseFeed.latestVersion()
+            let running = current
+            updateLog.info("check (\(manual ? "manual" : "automatic", privacy: .public)): latest \(version, privacy: .public), running \(running, privacy: .public)")
             UserDefaults.standard.set(Date(), forKey: Keys.last)
             UserDefaults.standard.set(version, forKey: Keys.seen)
             if ReleaseFeed.isNewer(version, than: current) {
@@ -93,6 +99,7 @@ final class Updater: ObservableObject {
                 phase = .upToDate
             }
         } catch {
+            updateLog.error("check failed: \(ReleaseFeed.describe(error), privacy: .public)")
             // An update found earlier stays offered (its banner must not turn into "update failed");
             // otherwise a manual check says why it failed and an automatic one fails quietly.
             if latest != nil { phase = .available }
@@ -106,6 +113,7 @@ final class Updater: ObservableObject {
         guard let version = latest, !busy else { return }
         let target = Bundle.main.bundleURL
         guard ReleaseFeed.canReplace(target) else {
+            updateLog.notice("cannot replace \(target.path, privacy: .public): opening the release page")
             NSWorkspace.shared.open(ReleaseFeed.page(version))
             phase = .failed(Loc.t("Update.CannotReplace"))
             return
@@ -127,6 +135,7 @@ final class Updater: ObservableObject {
             guard try ReleaseFeed.sha256(of: zip) == expected else {
                 throw UpdateError("the download does not match SHA256SUMS.txt")
             }
+            updateLog.info("downloaded \(ReleaseFeed.asset, privacy: .public) of \(tag, privacy: .public), SHA256 matches")
 
             phase = .installing
             let unpacked = dir.appendingPathComponent("unpacked")
@@ -137,9 +146,11 @@ final class Updater: ObservableObject {
             _ = try FileManager.default.replaceItemAt(target, withItemAt: app)
             try? FileManager.default.removeItem(at: dir)
             stage = nil
+            updateLog.notice("replaced \(target.path, privacy: .public) with \(version, privacy: .public); reopening")
             try relaunch(target)
         } catch {
             if let stage { try? FileManager.default.removeItem(at: stage) }
+            updateLog.error("update failed: \(ReleaseFeed.describe(error), privacy: .public)")
             phase = .failed(ReleaseFeed.describe(error))
         }
     }

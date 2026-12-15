@@ -142,7 +142,8 @@ Updating the app itself (update notifier, `Updater.swift`, as on Windows):
 4. A copy that cannot replace itself (running translocated, or from a folder the user cannot write,
    e.g. /Applications for a standard user) opens the release page instead and says why.
 
-Nothing in this path runs as root; the daemon update keeps its own hash-checked root path.
+Nothing in this path runs as root; the daemon update keeps its own hash-checked root path. Each
+step goes to the unified log: `log show --last 1h --predicate 'subsystem == "io.github.furkankocatas.discordroute"'`.
 
 Accepted risk until releases are signed: `SHA256SUMS.txt` comes from the same GitHub release as the
 zip, and an ad-hoc signature proves no publisher, so the checks catch a broken or swapped download

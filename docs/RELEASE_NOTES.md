@@ -1,9 +1,12 @@
+## Yenilikler (0.3.1)
+
+- **macOS'ta güncelleme bildirimi:** Mac uygulaması da günde bir kez yeni sürüm olup olmadığına bakar ve paneldeki güç düğmesinin üstünde bir uyarı gösterir. **Güncelle** düğmesi bu Mac'e uygun zip dosyasını indirir, `SHA256SUMS.txt` ile doğrular, uygulamayı yerinde değiştirip yeniden açar; ardından tek bir parola arka plan servisini günceller. Bunun için uygulamanın **Applications** klasöründe olması gerekir. **Ayarlar** bölümünden kapatılabilir.
+- macOS'ta 0.3.0 veya daha eski bir sürüm kullanıyorsanız bu sürümü bir kez elle indirin; sonraki güncellemeler uygulamanın içinden gelir. Windows'ta 0.3.0 kullananlara bu sürüm uygulamanın içinden önerilir.
+
 ## Yenilikler (0.3.0)
 
-- **Güncelleme bildirimi:** uygulama günde bir kez yeni sürüm olup olmadığına bakar. Yeni sürüm varsa pencerenin üstünde bir uyarı ve bir tray bildirimi gösterir. **Güncelle** düğmesi yeni sürümü indirir, `SHA256SUMS.txt` ile doğrular ve tek bir yönetici onayıyla kurar. **Ayarlar** bölümünden kapatılabilir.
-- **Ağ değişince yeniden kontrol:** bilgisayar başka bir ağa geçtiğinde (başka bir Wi-Fi, telefon hotspot'u, başka bir internet sağlayıcısı) bağlantı yöntemi yeni ağa göre yeniden seçilir.
-- Bu iki özellik şimdilik yalnızca Windows'ta var.
-- 0.2.0 veya daha eski bir sürüm kullanıyorsanız bu sürümü bir kez elle indirip çalıştırın; sonraki güncellemeler uygulamanın içinden gelir.
+- **Güncelleme bildirimi (Windows):** uygulama günde bir kez yeni sürüm olup olmadığına bakar. Yeni sürüm varsa pencerenin üstünde bir uyarı ve bir tray bildirimi gösterir. **Güncelle** düğmesi yeni sürümü indirir, `SHA256SUMS.txt` ile doğrular ve tek bir yönetici onayıyla kurar. **Ayarlar** bölümünden kapatılabilir.
+- **Ağ değişince yeniden kontrol (Windows):** bilgisayar başka bir ağa geçtiğinde (başka bir Wi-Fi, telefon hotspot'u, başka bir internet sağlayıcısı) bağlantı yöntemi yeni ağa göre yeniden seçilir.
 
 ## Kurulum: Windows (Türkçe)
 
@@ -28,12 +31,15 @@ Uygulamanın Dock simgesi yoktur; menü çubuğundan çalışır. Kapatmak yönl
 **Ayarlar → TANILAMA → Ağ testi → Başlat**, ardından **Raporu kopyala** ve raporu gönderin.
 Yalnızca Discord yönlendirilir; diğer uygulamalar ve oyunlar normal bağlantınızı kullanır.
 
+## What's new in 0.3.1
+
+- **Update notifier on macOS:** the Mac app now also checks for a new version once a day and shows a notice above the power button in its panel. **Update** downloads the zip for this Mac, verifies it against `SHA256SUMS.txt`, replaces the app in place and reopens it; then one password updates the background service. This needs the app in **Applications**. It can be turned off in **Settings**.
+- On macOS 0.3.0 or older: download this version once by hand; later updates come from inside the app. Windows 0.3.0 offers this version inside the app.
+
 ## What's new in 0.3.0
 
-- **Update notifier:** once a day the app checks for a new version. When there is one, it shows a notice at the top of the window and a tray notification. **Update** downloads it, verifies it against `SHA256SUMS.txt` and installs it after one administrator prompt. It can be turned off in **Settings**.
-- **Re-check on network change:** when the PC moves to another network (another Wi-Fi, a phone hotspot, another ISP), the connection method is chosen again for the new network.
-- Both are Windows only for now.
-- On 0.2.0 or older: download and run this version once by hand; later updates come from inside the app.
+- **Update notifier (Windows):** once a day the app checks for a new version. When there is one, it shows a notice at the top of the window and a tray notification. **Update** downloads it, verifies it against `SHA256SUMS.txt` and installs it after one administrator prompt. It can be turned off in **Settings**.
+- **Re-check on network change (Windows):** when the PC moves to another network (another Wi-Fi, a phone hotspot, another ISP), the connection method is chosen again for the new network.
 
 ## Install: Windows (English)
 

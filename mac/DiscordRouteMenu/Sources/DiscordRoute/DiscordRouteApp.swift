@@ -6,6 +6,8 @@ import SwiftUI
 @main
 struct DiscordRouteApp: App {
     @StateObject private var model = AppModel()
+    @StateObject private var updater = Updater(
+        current: Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "dev")
 
     init() {
         // Build helper: scripts/build-mac.sh renders the app icon with the same drawing code.
@@ -18,7 +20,7 @@ struct DiscordRouteApp: App {
 
     var body: some Scene {
         MenuBarExtra {
-            PanelView(model: model)
+            PanelView(model: model, updater: updater)
         } label: {
             Image(nsImage: RouteIcon.menuBar(model.tint))
                 .renderingMode(model.tint == .off ? .template : .original)

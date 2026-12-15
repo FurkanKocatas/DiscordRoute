@@ -119,6 +119,7 @@ read ~/Documents), `scripts/mac-tls-probe.py` (TLS handshake, optionally bound t
 | M-08 | Clean uninstall | routes, `scutil --dns`, `/etc/resolver`, launchd and files as without DiscordRoute | `mac-daemon-tests.sh --uninstall` |
 | M-09 | Network change | Wi-Fi off/on: routing recovers within 15 s | manual |
 | M-10 | Sleep and wake | after wake, Discord reconnects without user action | manual |
+| M-11 | Update notifier | a build stamped older than the latest release (`scripts/build-mac.sh arm64 0.2.9`, moved to Applications) shows the banner within a minute of launch or after **Check now**; **Update** replaces the app with the release's, which reopens by itself and shows "Update needed"; one password updates the daemon; routing works. Run from a translocated copy: the release page opens instead. Switch off: no request | manual |
 
 ## Results log
 

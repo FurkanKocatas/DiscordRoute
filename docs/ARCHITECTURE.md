@@ -188,6 +188,9 @@ capture itself is down.
   signed by the same publisher as the running copy. The verified file is held open without write
   sharing and started; its existing hand-off upgrades the installed copy after one UAC prompt and
   closes the old window. If the prompt is declined, the old version keeps running and says so.
+  Accepted risk while releases are unsigned: the checksum file comes from the same release as the
+  exe, so it catches a broken or swapped download, not a release published by someone who took over
+  the repository; the same-publisher check closes that once SignPath signing is active.
 - Languages: English and Turkish, switched live from a dropdown in Settings (default follows the
   Windows display language; stored per user). Status texts from the service are translated in the
   UI; established technical terms (DPI bypass, WireGuard, log, tray) stay in English.

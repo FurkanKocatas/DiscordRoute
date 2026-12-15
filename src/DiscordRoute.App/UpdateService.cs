@@ -85,8 +85,9 @@ sealed class UpdateService
         catch (Exception e) when (IsExpected(e))
         {
             Error = Message(e);
-            // An automatic check fails quietly; an update found earlier stays offered.
-            Set(manual ? Phase.Failed : Available is not null ? Phase.Available : before == Phase.Checking ? Phase.Idle : before);
+            // An update found earlier stays offered (its banner must not turn into "update failed");
+            // otherwise a manual check says why it failed and an automatic one fails quietly.
+            Set(Available is not null ? Phase.Available : manual ? Phase.Failed : before == Phase.Checking ? Phase.Idle : before);
         }
     }
 

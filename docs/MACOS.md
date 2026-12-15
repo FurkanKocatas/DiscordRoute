@@ -125,6 +125,30 @@ protection, and the app may sit in `~/Downloads` or run translocated (Gatekeeper
 read-only copy of a downloaded app that was not moved with Finder; measured with the CI build). Running only a root-owned, hash-checked copy also
 means nothing in a user-writable place ever runs as root.
 
+Updating the app itself (update notifier, `Updater.swift`, as on Windows):
+
+1. Once a day (Settings switch, on by default; **Check now** any time) the app sends a HEAD request
+   to `github.com/FurkanKocatas/DiscordRoute/releases/latest` and reads the version from the
+   `/releases/tag/vX.Y.Z` it ends at (no REST API, so no per-IP rate limit). A newer release shows a
+   banner above the power button.
+2. **Update** downloads this Mac's zip and `SHA256SUMS.txt` of that release, accepts the zip only if
+   its SHA256 matches, unpacks it with `ditto` on the app's own volume, and accepts the new bundle
+   only if its identifier is this app's, its `CFBundleShortVersionString` equals the release version
+   and `codesign --verify --deep --strict` passes. Downloads made by the app carry no quarantine
+   attribute, so Gatekeeper does not ask again.
+3. The app swaps itself in place (`FileManager.replaceItemAt`) and relaunches once its process has
+   exited. The new app finds the daemon older than itself and shows "Update needed": one click and
+   the password dialog above update the daemon.
+4. A copy that cannot replace itself (running translocated, or from a folder the user cannot write,
+   e.g. /Applications for a standard user) opens the release page instead and says why.
+
+Nothing in this path runs as root; the daemon update keeps its own hash-checked root path.
+
+Accepted risk until releases are signed: `SHA256SUMS.txt` comes from the same GitHub release as the
+zip, and an ad-hoc signature proves no publisher, so the checks catch a broken or swapped download
+but not a release published by someone who took over the repository. Same on Windows. With a
+Developer ID, the update should also require the running app's Team ID (designated requirement).
+
 Uninstall (Settings, password dialog): `launchctl bootout`, then the plist, socket, resolver files,
 `/Library/Application Support/DiscordRoute` and `/Library/Logs/DiscordRoute` are removed and the
 login item is unregistered. Measured: routing table and `scutil --dns` back to the state without
@@ -174,7 +198,7 @@ Needs the .NET 10 SDK and Swift (Command Line Tools are enough; an Intel build c
 The daemon is published uncompressed: a compressed single file unpacks its assemblies into memory
 (measured 84 MB peak instead of 61 MB; installed daemon 114 MB before, 75 MB after).
 
-Tests (macOS IDs M-01 to M-10 in INTEGRATION-TESTS.md):
+Tests (macOS IDs M-01 to M-11 in INTEGRATION-TESTS.md):
 
 - `dotnet test tests/DiscordRoute.Tests` runs on macOS too (Windows-only tests are skipped).
 - `scripts/mac-poc.sh` (sudo): engine with the Discord-only TUN, control case, SIGKILL cleanup.

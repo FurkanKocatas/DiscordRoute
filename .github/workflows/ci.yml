@@ -34,3 +34,7 @@ jobs:
       - name: Publish the Windows app (same command as release.yml)
         if: runner.os == 'Windows'
         run: dotnet publish src/DiscordRoute.App -c Release -o out
+
+      - name: Build the macOS menu bar app (Swift)
+        if: runner.os == 'macOS'
+        run: swift build -c release --package-path mac/DiscordRouteMenu

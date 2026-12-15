@@ -68,8 +68,12 @@ app is the UI. Details: [docs/MACOS.md](docs/MACOS.md).
 2. Click the route icon in the menu bar, then the big button. One password dialog installs the
    background daemon and downloads and verifies sing-box. The icon is blurple when on, monochrome
    when off, amber while retrying. There is no Dock icon.
-3. Settings (gear icon): language, open at login, turn on when the Mac starts, method, WireGuard
-   profile, route voice, network check, open logs, uninstall.
+3. Settings (gear icon): language, check for updates, open at login, turn on when the Mac starts,
+   method, WireGuard profile, route voice, network check, open logs, uninstall.
+4. Updates: once a day the app looks for a new release and shows a banner in its panel. **Update**
+   downloads the zip for this Mac, checks it against `SHA256SUMS.txt`, replaces the app and reopens
+   it; then one password updates the background daemon. This needs the app in a folder you can
+   write (Applications); otherwise the release page opens.
 
 ## Build
 
@@ -122,7 +126,7 @@ downloading the engines from their official GitHub releases during installation;
 lookups of Discord's names at Cloudflare (1.1.1.1); periodic health checks to `discord.com` and a
 UDP DNS query to 1.1.1.1 through the engine; and, only when you run the network check, a request to
 `cloudflare.com/cdn-cgi/trace` (its report shows the Cloudflare location code, not your IP address).
-On Windows, unless you turn it off in Settings, the app also asks `github.com` once a day which
+On Windows and macOS, unless you turn it off in Settings, the app also asks `github.com` once a day which
 release is the latest (a plain page request, no identifiers) and downloads it only when you click
 **Update**. On macOS, with "route voice" on, it also reads Discord's voice region list from
 `latency.discord.media`.

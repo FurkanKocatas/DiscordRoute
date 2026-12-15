@@ -16,6 +16,7 @@ enum Theme {
 
 struct PanelView: View {
     @ObservedObject var model: AppModel
+    @ObservedObject var updater: Updater
     @Environment(\.openWindow) private var openWindow
     @State private var showSettings = false
 
@@ -23,7 +24,7 @@ struct PanelView: View {
         VStack(spacing: 0) {
             header
             if showSettings {
-                SettingsView(model: model) {
+                SettingsView(model: model, updater: updater) {
                     openWindow(id: "report")
                     NSApp.activate(ignoringOtherApps: true)
                 }
@@ -57,6 +58,9 @@ struct PanelView: View {
 
     private var main: some View {
         VStack(spacing: 14) {
+            if updater.showsBanner {
+                UpdateBanner(updater: updater)
+            }
             PowerButton(color: Theme.power(model.tint), working: model.busy || model.phase == .installing) {
                 model.powerTapped()
             }
@@ -82,6 +86,42 @@ struct PanelView: View {
             }
             .padding(.horizontal, 16)
             .padding(.bottom, 12)
+        }
+    }
+}
+
+/// "DiscordRoute x.y.z is available. [Update]" above the power button, like the Windows banner.
+struct UpdateBanner: View {
+    @ObservedObject var updater: Updater
+
+    var body: some View {
+        HStack(spacing: 10) {
+            Text(message)
+                .font(.system(size: 12))
+                .fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: 4)
+            switch updater.phase {
+            case .downloading, .installing, .checking:
+                ProgressView().controlSize(.small)
+            case .failed:
+                Button(Loc.t("Update.Retry")) { Task { await updater.install() } }.controlSize(.small)
+            default:
+                Button(Loc.t("Update.Install")) { Task { await updater.install() } }.controlSize(.small)
+            }
+        }
+        .padding(10)
+        .background(Theme.card, in: RoundedRectangle(cornerRadius: 10))
+        .overlay { RoundedRectangle(cornerRadius: 10).stroke(Theme.blurple.opacity(0.6), lineWidth: 1) }
+        .padding(.horizontal, 16)
+    }
+
+    private var message: String {
+        let v = updater.latest ?? ""
+        switch updater.phase {
+        case .downloading: return Loc.t("Update.Downloading")
+        case .installing: return Loc.t("Update.Installing")
+        case .failed(let m): return Loc.t("Update.Failed", m)
+        default: return Loc.t("Update.Available", v)
         }
     }
 }
@@ -134,6 +174,7 @@ struct StatsRow: View {
 
 struct SettingsView: View {
     @ObservedObject var model: AppModel
+    @ObservedObject var updater: Updater
     let openReport: () -> Void
 
     var body: some View {
@@ -146,6 +187,15 @@ struct SettingsView: View {
                         Text("Türkçe").tag("tr")
                     }
                     .labelsHidden().frame(width: 120)
+                }
+                toggleRow("Settings.AutoUpdate", "Settings.AutoUpdateHint", $updater.autoCheck)
+                HStack(alignment: .top) {
+                    Text(versionLine).font(.system(size: 11)).foregroundStyle(Theme.faint)
+                        .fixedSize(horizontal: false, vertical: true)
+                    Spacer()
+                    Button(Loc.t("Settings.CheckNow")) { Task { await updater.check(manual: true) } }
+                        .controlSize(.small)
+                        .disabled(updater.busy)
                 }
 
                 section("Section.Startup")
@@ -207,6 +257,18 @@ struct SettingsView: View {
             .padding(.bottom, 14)
         }
         .frame(height: 500)
+    }
+
+    /// "Version 0.3.0  ·  up to date" and the like.
+    private var versionLine: String {
+        let base = Loc.t("Settings.Version", updater.current)
+        switch updater.phase {
+        case .checking: return base + "  ·  " + Loc.t("Update.Checking")
+        case .upToDate: return base + "  ·  " + Loc.t("Update.UpToDate")
+        case .available, .downloading, .installing: return base + "  ·  " + Loc.t("Update.AvailableShort", updater.latest ?? "")
+        case .failed(let m) where updater.latest == nil: return base + "\n" + Loc.t("Update.CheckFailed", m)
+        default: return base
+        }
     }
 
     private func section(_ key: String) -> some View {

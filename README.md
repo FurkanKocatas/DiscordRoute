@@ -90,7 +90,9 @@ macOS (Windows-only tests are skipped there). The Windows projects build on macO
 Windows. [.github/workflows/ci.yml](.github/workflows/ci.yml) builds and tests both on every push.
 
 Releases are built by GitHub Actions ([.github/workflows/release.yml](.github/workflows/release.yml))
-when a `v*` tag is pushed. Developer tools (CLI, probe, test scripts) are described in
+when a `v*` tag is pushed. The release is created as a draft and published only after the macOS
+job has attached its zips, so the update notifiers never see a release without its Mac files; if
+that job fails, re-run it and the draft is published then. Developer tools (CLI, probe, test scripts) are described in
 [docs/INTEGRATION-TESTS.md](docs/INTEGRATION-TESTS.md).
 
 macOS app (needs the .NET 10 SDK and Swift; the Xcode Command Line Tools are enough):

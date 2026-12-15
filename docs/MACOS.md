@@ -179,7 +179,11 @@ starting or retrying.
 ## 8. Distribution and trust
 
 Release assets: `DiscordRoute-macOS-arm64.zip` and `DiscordRoute-macOS-x64.zip`, with their lines in
-`SHA256SUMS.txt`, built by the `macos` job of `.github/workflows/release.yml`. The bundle is ad-hoc
+`SHA256SUMS.txt`, built by the `macos` job of `.github/workflows/release.yml`. The Windows job
+creates the release as a draft; the `macos` job attaches the zips and the full checksum file and
+then publishes it, so the update notifier never finds a "latest" release without the Mac zip (it
+would fail with HTTP 404). If no macOS runner is free the release simply stays a draft until the
+job is re-run. The bundle is ad-hoc
 signed only, so Gatekeeper blocks the first launch of a downloaded copy: **System Settings →
 Privacy & Security → Open Anyway** (steps in [RELEASE_NOTES.md](RELEASE_NOTES.md), English and
 Turkish). The proper fix is the Apple Developer Program (99 USD a year): Developer ID signing and

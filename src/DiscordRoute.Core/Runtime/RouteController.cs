@@ -18,6 +18,8 @@ public sealed class RouteController : IAsyncDisposable
     readonly string _engineBinDir, _runtimeDir, _settingsPath;
     readonly Action<string> _log;
     readonly object _gate = new();
+    readonly SemaphoreSlim _restartGate = new(1, 1);
+    readonly NetworkWatcher _network;
     string[] _lastSeen = ["(none yet)"];
     RouteSettings _settings;
     CancellationTokenSource? _runCts;
@@ -28,6 +30,9 @@ public sealed class RouteController : IAsyncDisposable
     {
         _engineBinDir = engineBinDir; _runtimeDir = runtimeDir; _settingsPath = settingsPath; _log = log;
         _settings = RouteSettings.Load(settingsPath);
+        // The bypass is chosen for one network: on another one (hotspot, other ISP) choose it again.
+        _network = new NetworkWatcher(NetworkFingerprint.Compute, TimeSpan.FromSeconds(5), log);
+        _network.Changed += (from, to) => _ = RestartAsync($"Network changed from [{(from.Length > 0 ? from : "none")}] to [{to}]: checking again.");
     }
 
     int _discordCount; DateTime _discordCountAt;
@@ -57,6 +62,8 @@ public sealed class RouteController : IAsyncDisposable
     /// <summary>Called once when the service starts.</summary>
     public void OnServiceStart()
     {
+        _network.Start();
+        _log($"Network: {(_network.Last.Length > 0 ? _network.Last : "none yet")}");
         TryRemoveDnsFix(); // rules left by a crash or power loss: start from a clean resolver
         if (_settings.TurnOnAtStartup && _settings.Enabled) Enable();
         else _log("Routing is off (turn-on-at-startup disabled or last state off).");
@@ -99,6 +106,26 @@ public sealed class RouteController : IAsyncDisposable
             _settings = Clone(s); _settings.Save(_settingsPath);
         }
         if (restart) { await DisableAsync(persist: false); Enable(); }
+    }
+
+    /// <summary>
+    /// Stops and starts routing so the network check runs again; does nothing while routing is off.
+    /// Serialized, and the user's on/off choice is re-read after stopping so an "off" in between wins.
+    /// </summary>
+    async Task RestartAsync(string reason)
+    {
+        await _restartGate.WaitAsync();
+        try
+        {
+            lock (_gate) { if (!_settings.Enabled || _runTask is null) return; }
+            _log(reason);
+            await DisableAsync(persist: false);
+            lock (_gate) { if (!_settings.Enabled) return; }
+            _status = new(RouteState.Starting, null, "Network changed: checking again", null, 0, false);
+            Enable();
+        }
+        catch (Exception e) { _log("Restart after a network change failed: " + e.Message); }
+        finally { _restartGate.Release(); }
     }
 
     /// <summary>Removes DiscordRoute's NRPT rules; failures are logged, never thrown.</summary>
@@ -254,5 +281,9 @@ public sealed class RouteController : IAsyncDisposable
     }
     static RouteSettings Clone(RouteSettings s) => JsonSerializer.Deserialize<RouteSettings>(JsonSerializer.Serialize(s))!;
 
-    public async ValueTask DisposeAsync() => await DisableAsync(persist: false);
+    public async ValueTask DisposeAsync()
+    {
+        _network.Dispose();
+        await DisableAsync(persist: false);
+    }
 }

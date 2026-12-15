@@ -32,7 +32,8 @@ folders and hands them to sing-box on a loopback SOCKS5 port. sing-box either se
 with the TLS ClientHello split into TLS records (**DPI mode**), or through WireGuard (**tunnel mode**:
 Cloudflare WARP or your own `.conf`). If the ISP's resolver poisons Discord's names, a Discord-only
 DNS rule (Windows NRPT) sends just those names to sing-box's DNS-over-HTTPS resolver. No system proxy,
-routes or adapter DNS are changed.
+routes or adapter DNS are changed. When the PC moves to another network (another Wi-Fi, a phone
+hotspot, another ISP), the check runs again and the bypass is chosen for the new network.
 
 macOS has no per-process capture without a paid Network Extension, so there DiscordRoute routes **by
 destination**: sing-box's TUN carries only Discord's address ranges, every other route stays as it is,
@@ -51,10 +52,13 @@ app is the UI. Details: [docs/MACOS.md](docs/MACOS.md).
    adds one firewall rule for ProxiFyre and registers the `DiscordRoute` service.
 3. The tray icon shows the state: blurple on, grey off, amber retrying. Windows 11 puts new icons
    in the hidden-icons flyout; to pin it, use **Settings → Personalization → Taskbar → Other system tray icons**.
-4. Settings (gear icon): language (English / Türkçe), open at sign-in, turn on when Windows starts,
-   close to tray, method (Automatic / DPI bypass / WireGuard profile), route voice through the engine,
-   network check.
-5. Uninstall from Settings. The packet filter driver stays unless you run
+4. Settings (gear icon): language (English / Türkçe), check for updates, open at sign-in, turn on
+   when Windows starts, close to tray, method (Automatic / DPI bypass / WireGuard profile), route voice
+   through the engine, network check.
+5. Updates: the installed app looks for a new release once a day and shows a banner (and a tray
+   notification) when there is one. **Update** downloads it, checks it against the release's
+   `SHA256SUMS.txt` and installs it after one UAC prompt. Settings has **Check now** and an off switch.
+6. Uninstall from Settings. The packet filter driver stays unless you run
    `"C:\Program Files\DiscordRoute\DiscordRoute.exe" uninstall --remove-driver` elevated.
 
 ## Use (macOS)
@@ -118,7 +122,10 @@ downloading the engines from their official GitHub releases during installation;
 lookups of Discord's names at Cloudflare (1.1.1.1); periodic health checks to `discord.com` and a
 UDP DNS query to 1.1.1.1 through the engine; and, only when you run the network check, a request to
 `cloudflare.com/cdn-cgi/trace` (its report shows the Cloudflare location code, not your IP address).
-On macOS, with "route voice" on, it also reads Discord's voice region list from `latency.discord.media`.
+On Windows, unless you turn it off in Settings, the app also asks `github.com` once a day which
+release is the latest (a plain page request, no identifiers) and downloads it only when you click
+**Update**. On macOS, with "route voice" on, it also reads Discord's voice region list from
+`latency.discord.media`.
 
 ## License
 

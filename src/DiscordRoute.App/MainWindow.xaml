@@ -250,10 +250,23 @@
         <!-- Main view -->
         <Grid x:Name="MainView" Grid.Row="1">
             <Grid.RowDefinitions>
+                <RowDefinition Height="Auto"/>
                 <RowDefinition Height="*"/>
                 <RowDefinition Height="Auto"/>
             </Grid.RowDefinitions>
-            <StackPanel VerticalAlignment="Center">
+
+            <!-- New version banner (hidden until a newer release is found) -->
+            <Border x:Name="UpdateBanner" Grid.Row="0" Visibility="Collapsed" Background="#1A1D33" BorderBrush="#3B4290"
+                    BorderThickness="1" CornerRadius="10" Padding="12,8" Margin="0,10,0,0">
+                <Grid>
+                    <TextBlock x:Name="UpdateText" Foreground="{StaticResource Fg}" FontSize="12.5" TextWrapping="Wrap"
+                               VerticalAlignment="Center" Margin="0,0,92,0"/>
+                    <Button x:Name="UpdateButton" Style="{StaticResource SmallButton}" HorizontalAlignment="Right" VerticalAlignment="Center"
+                            Click="Update_Click"/>
+                </Grid>
+            </Border>
+
+            <StackPanel Grid.Row="1" VerticalAlignment="Center">
                 <Button x:Name="PowerButton" Width="196" Height="196" Cursor="Hand" Click="Power_Click" Focusable="False">
                     <Button.Template>
                         <ControlTemplate TargetType="Button">
@@ -294,7 +307,7 @@
                            HorizontalAlignment="Center" TextAlignment="Center" TextWrapping="Wrap" MaxWidth="300" Margin="0,4,0,0"/>
             </StackPanel>
 
-            <Border x:Name="StatsCard" Grid.Row="1" Background="{StaticResource Surface}" CornerRadius="12" Padding="8,12">
+            <Border x:Name="StatsCard" Grid.Row="2" Background="{StaticResource Surface}" CornerRadius="12" Padding="8,12">
                 <UniformGrid Columns="3">
                     <StackPanel HorizontalAlignment="Center">
                         <TextBlock x:Name="LatencyText" Text="-" Foreground="{StaticResource Fg}" FontSize="15" HorizontalAlignment="Center"/>
@@ -316,15 +329,31 @@
         <ScrollViewer x:Name="SettingsView" Grid.Row="1" Visibility="Collapsed" VerticalScrollBarVisibility="Auto" Margin="0,8,-12,0" Padding="0,0,12,0">
             <StackPanel>
                 <TextBlock Text="{Binding [Section.General], Source={x:Static local:Loc.Instance}}" Style="{StaticResource SectionLabel}" Margin="0,6,0,8"/>
-                <Border Background="{StaticResource Surface}" CornerRadius="12" Padding="14,10">
-                    <Grid>
-                        <TextBlock Text="{Binding [Settings.Language], Source={x:Static local:Loc.Instance}}" Style="{StaticResource RowTitle}" VerticalAlignment="Center"/>
-                        <ComboBox x:Name="LanguageBox" Style="{StaticResource Dropdown}" Width="130" Height="30" HorizontalAlignment="Right"
-                                  SelectionChanged="Language_Changed">
-                            <ComboBoxItem Tag="en" Content="English"/>
-                            <ComboBoxItem Tag="tr" Content="Türkçe"/>
-                        </ComboBox>
-                    </Grid>
+                <Border Background="{StaticResource Surface}" CornerRadius="12" Padding="14,4">
+                    <StackPanel>
+                        <Grid Margin="0,6">
+                            <TextBlock Text="{Binding [Settings.Language], Source={x:Static local:Loc.Instance}}" Style="{StaticResource RowTitle}" VerticalAlignment="Center"/>
+                            <ComboBox x:Name="LanguageBox" Style="{StaticResource Dropdown}" Width="130" Height="30" HorizontalAlignment="Right"
+                                      SelectionChanged="Language_Changed">
+                                <ComboBoxItem Tag="en" Content="English"/>
+                                <ComboBoxItem Tag="tr" Content="Türkçe"/>
+                            </ComboBox>
+                        </Grid>
+                        <Rectangle Height="1" Fill="{StaticResource Line}"/>
+                        <Grid Margin="0,10">
+                            <StackPanel Margin="0,0,52,0">
+                                <TextBlock Text="{Binding [Settings.AutoUpdate], Source={x:Static local:Loc.Instance}}" Style="{StaticResource RowTitle}"/>
+                                <TextBlock Text="{Binding [Settings.AutoUpdateHint], Source={x:Static local:Loc.Instance}}" Style="{StaticResource RowHint}"/>
+                            </StackPanel>
+                            <CheckBox x:Name="AutoUpdate" Style="{StaticResource Switch}" HorizontalAlignment="Right" VerticalAlignment="Center" Click="AutoUpdate_Click"/>
+                        </Grid>
+                        <Grid Margin="0,0,0,10">
+                            <TextBlock x:Name="VersionText" Foreground="{StaticResource Muted}" FontSize="12" VerticalAlignment="Center"
+                                       TextWrapping="Wrap" Margin="0,0,110,0"/>
+                            <Button x:Name="CheckNowButton" Content="{Binding [Settings.CheckNow], Source={x:Static local:Loc.Instance}}" Style="{StaticResource SmallButton}"
+                                    HorizontalAlignment="Right" VerticalAlignment="Center" Click="CheckNow_Click"/>
+                        </Grid>
+                    </StackPanel>
                 </Border>
 
                 <TextBlock Text="{Binding [Section.Startup], Source={x:Static local:Loc.Instance}}" Style="{StaticResource SectionLabel}"/>

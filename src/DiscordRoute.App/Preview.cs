@@ -20,8 +20,15 @@ static class Preview
         {
             switch (step++)
             {
-                case 0: Save(w, Path.Combine(dir, "main.png")); w.GetType().GetMethod("Settings_Click", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!.Invoke(w, [w, new RoutedEventArgs()]); break;
+                case 0:
+                    Save(w, Path.Combine(dir, "main.png"));
+                    w.ShowUpdateForPreview(new Version(9, 9, 9));
+                    break;
                 case 1:
+                    Save(w, Path.Combine(dir, "main-update.png"));
+                    Invoke(w, "Settings_Click");
+                    break;
+                case 2:
                     Save(w, Path.Combine(dir, "settings.png"));
                     // Same path as a user click on the language dropdown: toggle its button through UI
                     // Automation (this is what crashed with invariant globalization), then pick the other language.
@@ -29,14 +36,18 @@ static class Preview
                     var toggle = FindChild<System.Windows.Controls.Primitives.ToggleButton>(box)!;
                     ((System.Windows.Automation.Provider.IToggleProvider)new System.Windows.Automation.Peers.ToggleButtonAutomationPeer(toggle)).Toggle();
                     break;
-                case 2:
+                case 3:
                     Save(w, Path.Combine(dir, "dropdown-open.png"));
                     var lb = (System.Windows.Controls.ComboBox)w.FindName("LanguageBox");
                     lb.SelectedIndex = lb.SelectedIndex == 0 ? 1 : 0;
                     lb.IsDropDownOpen = false;
                     break;
-                case 3:
+                case 4:
                     Save(w, Path.Combine(dir, "settings-switched.png"));
+                    Invoke(w, "Back_Click");
+                    break;
+                case 5:
+                    Save(w, Path.Combine(dir, "main-update-switched.png"));
                     t.Stop(); w.DisposeTray(); app.Shutdown(); Environment.Exit(0);
                     break;
             }
@@ -44,6 +55,9 @@ static class Preview
         t.Start();
         return app.Run();
     }
+
+    static void Invoke(MainWindow w, string handler) =>
+        typeof(MainWindow).GetMethod(handler, System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!.Invoke(w, [w, new RoutedEventArgs()]);
 
     static T? FindChild<T>(DependencyObject parent) where T : DependencyObject
     {

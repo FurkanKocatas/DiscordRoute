@@ -12,6 +12,7 @@ namespace DiscordRoute.App;
 public partial class MainWindow : Window
 {
     readonly Tray _tray = new();
+    readonly UpdateService _updates = new();
     readonly DispatcherTimer _timer = new() { Interval = TimeSpan.FromMilliseconds(1500) };
     RouteStatus? _status;
     RouteSettings? _settings;
@@ -27,6 +28,7 @@ public partial class MainWindow : Window
         _tray.OpenRequested += ShowFromTray;
         _tray.ToggleRequested += () => Power_Click(this, new RoutedEventArgs());
         _tray.ExitRequested += ExitApp;
+        _tray.UpdateRequested += () => { ShowFromTray(); Update_Click(this, new RoutedEventArgs()); };
         _timer.Tick += async (_, _) => await RefreshAsync();
         _timer.Start();
 
@@ -34,7 +36,11 @@ public partial class MainWindow : Window
         _loadingSettings = true;
         LanguageBox.SelectedIndex = Loc.Lang == "tr" ? 1 : 0;
         _loadingSettings = false;
-        Loc.Changed += async () => { HeaderText.Text = SettingsView.IsVisible ? Loc.T("Header.Settings") : "DiscordRoute"; RefreshWgText(); await RefreshAsync(); };
+        Loc.Changed += async () => { HeaderText.Text = SettingsView.IsVisible ? Loc.T("Header.Settings") : "DiscordRoute"; RefreshWgText(); RenderUpdate(); await RefreshAsync(); };
+
+        _updates.Changed += RenderUpdate;
+        RenderUpdate();
+        _updates.StartAutomatic();
 
         ApplyFirstRunDefaults();
         SourceInitialized += (_, _) => DarkTitleBar();
@@ -169,6 +175,8 @@ public partial class MainWindow : Window
         _loadingSettings = true;
         LaunchAtSignIn.IsChecked = UserPrefs.LaunchAtSignIn;
         CloseToTray.IsChecked = UserPrefs.CloseToTray;
+        AutoUpdate.IsChecked = UserPrefs.CheckForUpdates;
+        RenderUpdate();
         _settings = (await PipeClient.SendAsync(new PipeRequest("getSettings")))?.Settings;
         var svc = _settings is not null;
         TurnOnAtStartup.IsEnabled = ModeAuto.IsEnabled = ModeDpi.IsEnabled = ModeWg.IsEnabled = RouteVoice.IsEnabled = WgRow.IsEnabled = svc;
@@ -203,6 +211,65 @@ public partial class MainWindow : Window
         UserPrefs.Language = lang;
         Loc.Set(lang);
     }
+
+    // ---------------- updates ----------------
+
+    void RenderUpdate()
+    {
+        var u = _updates;
+        var v = u.Available?.Version.ToString(3);
+        var offered = v is not null && u.State is UpdateService.Phase.Available or UpdateService.Phase.Downloading
+                                                 or UpdateService.Phase.WaitingForApproval or UpdateService.Phase.Failed
+                                                 or UpdateService.Phase.Checking or UpdateService.Phase.Idle;
+        UpdateBanner.Visibility = offered ? Visibility.Visible : Visibility.Collapsed;
+        UpdateText.Text = u.State switch
+        {
+            UpdateService.Phase.Downloading => Loc.T("Update.Downloading", $"{u.Progress * 100:F0}"),
+            UpdateService.Phase.WaitingForApproval => Loc.T("Update.Approve"),
+            UpdateService.Phase.Failed when v is not null => Loc.T("Update.Failed", u.Error ?? ""),
+            _ when u.NoteKey is not null => Loc.T(u.NoteKey, v ?? ""),
+            _ => Loc.T("Update.Available", v ?? ""),
+        };
+        UpdateButton.Visibility = u.State is UpdateService.Phase.Available or UpdateService.Phase.Failed ? Visibility.Visible : Visibility.Collapsed;
+        UpdateButton.Content = Loc.T(u.State == UpdateService.Phase.Failed ? "Update.Retry" : "Update.Install");
+        _tray.SetUpdate(u.State == UpdateService.Phase.Available ? v : null);
+
+        VersionText.Text = Loc.T("Settings.Version", UpdateService.Current.ToString(3)) + u.State switch
+        {
+            UpdateService.Phase.Checking => "  ·  " + Loc.T("Update.Checking"),
+            UpdateService.Phase.UpToDate => "  ·  " + Loc.T("Update.UpToDate"),
+            UpdateService.Phase.Available or UpdateService.Phase.Downloading or UpdateService.Phase.WaitingForApproval => "  ·  " + Loc.T("Update.AvailableShort", v ?? ""),
+            UpdateService.Phase.Failed when v is null => "\n" + Loc.T("Update.CheckFailed", u.Error ?? ""),
+            _ => "",
+        };
+        CheckNowButton.IsEnabled = u.State is not (UpdateService.Phase.Checking or UpdateService.Phase.Downloading or UpdateService.Phase.WaitingForApproval);
+
+        // One tray notification per version.
+        if (!u.Quiet && u.State == UpdateService.Phase.Available && v is not null && UserPrefs.NotifiedVersion != v)
+        {
+            UserPrefs.NotifiedVersion = v;
+            _tray.Notify(Loc.T("Update.BalloonTitle", v), Loc.T("Update.BalloonBody"));
+        }
+    }
+
+    async void Update_Click(object sender, RoutedEventArgs e)
+    {
+        if (_updates.Available is not { } u) return;
+        if (!PipeClient.ServiceInstalled())
+        {
+            // Not installed yet: nothing to upgrade, just open the release page.
+            Process.Start(new ProcessStartInfo(u.Page.ToString()) { UseShellExecute = true });
+            return;
+        }
+        await _updates.InstallAsync();
+    }
+
+    async void CheckNow_Click(object sender, RoutedEventArgs e) => await _updates.CheckAsync(manual: true);
+
+    void AutoUpdate_Click(object sender, RoutedEventArgs e) => UserPrefs.CheckForUpdates = AutoUpdate.IsChecked == true;
+
+    /// <summary>Preview aid: show the banner for a pretend release.</summary>
+    internal void ShowUpdateForPreview(Version v) => _updates.ShowForPreview(v);
 
     void LaunchAtSignIn_Click(object sender, RoutedEventArgs e) => UserPrefs.LaunchAtSignIn = LaunchAtSignIn.IsChecked == true;
     void CloseToTray_Click(object sender, RoutedEventArgs e) => UserPrefs.CloseToTray = CloseToTray.IsChecked == true;

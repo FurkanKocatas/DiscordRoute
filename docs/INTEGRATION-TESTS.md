@@ -67,8 +67,9 @@ Tools: `discordroute probe | run | verify | bench`, `scripts/snapshot-network.ps
 - Pass: with capture down, Discord-path connections fail (no direct leak, no TLS ClientHello leaves for Discord SNIs: verified with pktmon); after the service is killed, Discord stays blocked; after reboot, blocked until the service is healthy, then allowed; disabling fail-closed removes all DiscordRoute WFP filters (`snapshot` shows none).
 
 ### IT-12 Network change and reconnection (Manual)
-- Steps: during a voice call, unplug Ethernet 5 s and plug back; switch Wi-Fi/Ethernet if available.
-- Pass: tunnel or DPI path recovers within 15 s; Discord voice resumes without restarting Discord.
+- Steps: during a voice call, unplug Ethernet 5 s and plug back; switch Wi-Fi/Ethernet if available; move a laptop from home Wi-Fi to a phone hotspot.
+- Pass: tunnel or DPI path recovers within 15 s; Discord voice resumes without restarting Discord. Unplug and replug on the same network: no restart (service log shows none). Another network (gateway, gateway MAC or subnet differ): service log shows "Network changed from [...] to [...]: checking again", the network check runs again and the plan in the log matches the new network.
+- Unit part (Auto): `NetworkWatcherTests` cover same network, offline, back on the same network, a new network, starting offline, one check per burst of events, and a failing read.
 
 ### IT-13 DNS poisoning handling (Auto, admin)
 - Steps: point the adapter's DNS at the ISP resolver (or add `195.175.254.2 discord.com` to a test VM's hosts file); run `probe`; enable the DNS fix; resolve Discord names; repeat with an NRPT target on 127.0.0.x served by sing-box.
@@ -91,6 +92,13 @@ Tools: `discordroute probe | run | verify | bench`, `scripts/snapshot-network.ps
 ### IT-17 WARP endpoint fallback (Auto, WireGuard mode)
 - Steps: block UDP 2408 outbound with a temporary firewall rule; run in WARP mode.
 - Pass: service rotates to 500, 1701 or 4500 and connects within 30 s.
+
+## Updates
+
+### IT-18 Update notifier (Auto + Manual)
+- Auto: `UpdateCheckerTests` against a local server that answers like GitHub: tag parsing, the `/releases/latest` redirect (absolute and relative), a 200 or a non-release redirect is an error, a download matching `SHA256SUMS.txt` is kept, a mismatch or an unlisted or missing asset leaves no file. `discordroute update-check --as-version 0.1.9 --download <dir>` does the same against the real releases.
+- Manual: install a build stamped older than the latest release; within a minute of opening (or with **Check now**) the banner, the tray item and one tray notification appear; **Update** downloads, the UAC prompt appears; approving it upgrades the installed copy and reopens the new version; declining it keeps the old version running with "did not finish".
+- Pass: as described; nothing is downloaded before the click; no request when the switch is off.
 
 ## macOS
 
@@ -161,3 +169,6 @@ read ~/Documents), `scripts/mac-tls-probe.py` (TLS handshake, optionally bound t
 | 2026-12-15 | release workflow (manual run, macos-port) | PASS | Windows job: exe built (PE32+ x86-64, 75.7 MB, version 0.0.0 without a tag), no release created. macOS job: first cancelled by GitHub ("not acquired by Runner", macOS arm64 capacity), passed on re-run in 2 min: both zips (arm64 30.6 MB, x64 32.9 MB), valid ad-hoc signatures, one architecture each, LSUIElement, macOS 13 minimum; both daemons run (x64 under Rosetta). Warning: actions/upload-artifact@v5 targets Node 20 |
 | 2026-12-15 | CI build as a browser download (macOS) | PASS | arm64 zip marked like a Safari download (quarantine), app moved to Applications from Terminal: `spctl` rejects it; the user followed the release notes (Done, System Settings → Privacy & Security → Open Anyway), the app ran translocated (randomised read-only path) and the install still worked through the staging copy. Daemon 0.0.0 on in 2 s, discord.com 200 through the utun, ping 30 ms, 110 MB in total |
 | 2026-12-15 | WireGuard import (macOS) | fixed | review finding: the daemon checked the temp file by path and then opened it again, so a local user could swap in a symbolic link to a root-only file in between, and a parse error could echo part of it. Now the file is opened once (O_NOFOLLOW, O_NONBLOCK) and every check uses that descriptor (fstat: regular file, one link, owner = the uid on the other end of the socket from LOCAL_PEERCRED, at most 64 KB). Checked without root: symlink refused by open (ELOOP), hard link has 2 links, FIFO opens without blocking and is not a regular file, peer uid read correctly; `fstat$INODE64` exists for x86_64. `mac-daemon-tests.sh` now covers these cases through the socket |
+| 2026-12-15 | IT-18 auto | PASS | 60/60 unit tests (25 new). Real GitHub: as 0.2.0 "up to date"; as 0.1.9 "update available", DiscordRoute.exe of v0.2.0 downloaded (75.7 MB, 4.4 s), SHA256 ccab9373... matches `SHA256SUMS.txt` and GitHub's digest, file version 0.2.0 matches the tag, unsigned. An asset not in `SHA256SUMS.txt` is refused. Banner, settings row and tray text rendered in English and Turkish (`render-preview`) |
+| 2026-12-15 | IT-12 unit + fingerprint | PASS | watcher logic covered by unit tests; on this PC the fingerprint reads the Ethernet gateway with its MAC (SendARP, no admin) and the /22 subnet; the Tailscale adapter has no default gateway and is ignored. Live switch to another network not run yet (needs the new service installed and a second network) |
+| 2026-12-15 | IT-18 manual | PASS | build stamped 0.1.9 started over the installed 0.1.2: one UAC, upgraded, service logged its network at start ("Network: Ethernet: gateway ... subnet ...") and routed again within 5 s. 20 s after the UI opened it found v0.2.0 on its own (LatestSeen, one tray notification, banner "DiscordRoute 0.2.0 is available."). Update clicked (UI Automation): download, second UAC approved by the user, installed copy upgraded to the real v0.2.0 at 20 s after the click, SHA256 ccab9373... identical to the release, old window closed, exactly one new UI, service routing again 2 s after its restart, no UI errors. v0.2.0 itself does not delete the downloaded copy (builds with the notifier do, on their next start); removed by hand. Finding: the Claude app's sandbox hides the UI's real HKCU and %LOCALAPPDATA% from its shell, so state was read through a script started via Explorer |

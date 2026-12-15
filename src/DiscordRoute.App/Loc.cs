@@ -71,6 +71,7 @@ public sealed class Loc : INotifyPropertyChanged
         ["DPI bypass does not work here: using WireGuard"] = "DPI bypass bu ağda çalışmıyor: WireGuard kullanılıyor",
         ["DPI bypass may not work on this network; add a WireGuard profile"] = "DPI bypass bu ağda çalışmayabilir; bir WireGuard profili ekleyin",
         ["Waiting for Discord to be installed"] = "Discord'un kurulması bekleniyor",
+        ["Network changed: checking again"] = "Ağ değişti: yeniden kontrol ediliyor",
     };
 
     static readonly Dictionary<string, string> En = new()
@@ -142,6 +143,24 @@ public sealed class Loc : INotifyPropertyChanged
         ["Diag.Running"] = "Checking...",
         ["Diag.Copy"] = "Copy report",
         ["Diag.Copied"] = "Copied",
+        ["Settings.AutoUpdate"] = "Check for updates",
+        ["Settings.AutoUpdateHint"] = "Looks for a new version on GitHub once a day. Nothing is installed until you click Update.",
+        ["Settings.Version"] = "Version {0}",
+        ["Settings.CheckNow"] = "Check now",
+        ["Update.Available"] = "DiscordRoute {0} is available.",
+        ["Update.AvailableShort"] = "{0} is available",
+        ["Update.Install"] = "Update",
+        ["Update.Retry"] = "Try again",
+        ["Update.Downloading"] = "Downloading the update... {0} %",
+        ["Update.Approve"] = "Approve the administrator prompt to finish the update.",
+        ["Update.NotFinished"] = "The update to {0} did not finish. The current version keeps working.",
+        ["Update.Failed"] = "Update failed: {0}",
+        ["Update.Checking"] = "checking...",
+        ["Update.UpToDate"] = "up to date",
+        ["Update.CheckFailed"] = "Could not check for updates: {0}",
+        ["Update.BalloonTitle"] = "DiscordRoute {0} is available",
+        ["Update.BalloonBody"] = "Open DiscordRoute and click Update.",
+        ["Tray.Update"] = "Update to {0}",
     };
 
     static readonly Dictionary<string, string> Tr = new()
@@ -213,5 +232,23 @@ public sealed class Loc : INotifyPropertyChanged
         ["Diag.Running"] = "Kontrol ediliyor...",
         ["Diag.Copy"] = "Raporu kopyala",
         ["Diag.Copied"] = "Kopyalandı",
+        ["Settings.AutoUpdate"] = "Güncellemeleri kontrol et",
+        ["Settings.AutoUpdateHint"] = "Günde bir kez GitHub'da yeni sürüm olup olmadığına bakar. Güncelle'ye tıklamadan hiçbir şey kurulmaz.",
+        ["Settings.Version"] = "Sürüm {0}",
+        ["Settings.CheckNow"] = "Şimdi kontrol et",
+        ["Update.Available"] = "DiscordRoute {0} çıktı.",
+        ["Update.AvailableShort"] = "{0} çıktı",
+        ["Update.Install"] = "Güncelle",
+        ["Update.Retry"] = "Tekrar dene",
+        ["Update.Downloading"] = "Güncelleme indiriliyor... %{0}",
+        ["Update.Approve"] = "Güncellemeyi tamamlamak için yönetici izni penceresini onaylayın.",
+        ["Update.NotFinished"] = "{0} güncellemesi tamamlanmadı. Mevcut sürüm çalışmaya devam ediyor.",
+        ["Update.Failed"] = "Güncelleme başarısız: {0}",
+        ["Update.Checking"] = "kontrol ediliyor...",
+        ["Update.UpToDate"] = "güncel",
+        ["Update.CheckFailed"] = "Güncelleme kontrolü yapılamadı: {0}",
+        ["Update.BalloonTitle"] = "DiscordRoute {0} çıktı",
+        ["Update.BalloonBody"] = "DiscordRoute'u açıp Güncelle'ye tıklayın.",
+        ["Tray.Update"] = "{0} sürümüne güncelle",
     };
 }

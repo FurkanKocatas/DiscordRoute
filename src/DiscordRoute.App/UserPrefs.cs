@@ -47,6 +47,39 @@ static class UserPrefs
         set => Set("FirstRunDone", value ? 1 : 0);
     }
 
+    /// <summary>Look for a new release on GitHub once a day (on by default). Nothing installs without a click.</summary>
+    public static bool CheckForUpdates
+    {
+        get => Get("CheckForUpdates", 1) == 1;
+        set => Set("CheckForUpdates", value ? 1 : 0);
+    }
+
+    /// <summary>When the last automatic or manual check succeeded (UTC).</summary>
+    public static DateTime LastUpdateCheck
+    {
+        get => DateTime.TryParse(GetString("LastUpdateCheck"), null, System.Globalization.DateTimeStyles.RoundtripKind, out var t) ? t : DateTime.MinValue;
+        set => SetString("LastUpdateCheck", value.ToUniversalTime().ToString("O"));
+    }
+
+    /// <summary>Tag of the latest release seen by the last check (v1.2.3), so the banner survives a restart.</summary>
+    public static string? LatestSeen { get => GetString("LatestSeen"); set => SetString("LatestSeen", value); }
+
+    /// <summary>Version the tray notification was last shown for (one notification per version).</summary>
+    public static string? NotifiedVersion { get => GetString("NotifiedVersion"); set => SetString("NotifiedVersion", value); }
+
+    static string? GetString(string name)
+    {
+        using var k = Registry.CurrentUser.OpenSubKey(PrefsKey);
+        return k?.GetValue(name) as string;
+    }
+
+    static void SetString(string name, string? v)
+    {
+        using var k = Registry.CurrentUser.CreateSubKey(PrefsKey);
+        if (v is null) k.DeleteValue(name, false);
+        else k.SetValue(name, v, RegistryValueKind.String);
+    }
+
     static int Get(string name, int dflt)
     {
         using var k = Registry.CurrentUser.OpenSubKey(PrefsKey);

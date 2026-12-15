@@ -7,6 +7,7 @@ using DiscordRoute.Core.Discord;
 using DiscordRoute.Core.Engines;
 using DiscordRoute.Core.Health;
 using DiscordRoute.Core.Runtime;
+using DiscordRoute.Core.Updates;
 
 namespace DiscordRoute.Cli;
 
@@ -31,6 +32,9 @@ static class Commands
           bench [--udp|--tcp] [--target ip:port] [--count n] [--out file.json]
                                     UDP round trips from this (non-captured) process, for the overhead test
           report                    Shareable network check (same as the app's Diagnostics)
+          update-check [--as-version x.y.z] [--feed <releases url>] [--download <dir>] [--asset name]
+                                    The app's update check: latest release, and optionally its verified download
+          network                   Print the network fingerprint the service compares on network changes
           help                      Show this text
         """;
 
@@ -51,11 +55,14 @@ static class Commands
                 "verify" => await VerifyAsync(cts.Token),
                 "bench" => await BenchAsync(opts, cts.Token),
                 "report" => await ReportAsync(cts.Token),
+                "update-check" => await UpdateCheckAsync(opts, cts.Token),
+                "network" => Network(),
                 _ => Help(),
             };
         }
         catch (OperationCanceledException) { return 130; }
-        catch (Exception e) when (e is InvalidOperationException or InvalidDataException or FileNotFoundException or ArgumentException or TimeoutException)
+        catch (Exception e) when (e is InvalidOperationException or InvalidDataException or FileNotFoundException or ArgumentException or TimeoutException
+                                  or UpdateException or HttpRequestException)
         {
             Console.Error.WriteLine("error: " + e.Message);
             return 1;
@@ -63,6 +70,40 @@ static class Commands
     }
 
     static int Help() { Console.WriteLine(Usage); return 0; }
+
+    // ---------- update-check / network ----------
+    static async Task<int> UpdateCheckAsync(Opts o, CancellationToken ct)
+    {
+        var current = o.Value("--as-version") is { } v ? UpdateChecker.Normalize(Version.Parse(v))
+            : UpdateChecker.Normalize(typeof(Commands).Assembly.GetName().Version ?? new Version(0, 0, 0));
+        using var checker = new UpdateChecker($"DiscordRoute-cli/{current.ToString(3)}", o.Value("--feed") ?? UpdateChecker.DefaultReleases);
+        var latest = await checker.LatestAsync(ct);
+        Console.WriteLine($"current {current.ToString(3)}, latest {latest.Tag} ({latest.Page})");
+        Console.WriteLine(latest.Version > current ? "update available" : "up to date");
+        if (o.Value("--download") is not { } dir) return 0;
+
+        var asset = o.Value("--asset") ?? "DiscordRoute.exe";
+        var file = Path.Combine(dir, asset);
+        var sw = Stopwatch.StartNew();
+        var hash = await checker.DownloadAsync(latest, asset, file, null, ct);
+        Console.WriteLine($"downloaded {asset}: {new FileInfo(file).Length} bytes in {sw.Elapsed.TotalSeconds:F1} s, sha256 {hash} matches {UpdateChecker.SumsFile}");
+        if (asset.EndsWith(".exe", StringComparison.OrdinalIgnoreCase))
+        {
+            var fv = FileVersionInfo.GetVersionInfo(file);
+            var fileVersion = new Version(fv.FileMajorPart, fv.FileMinorPart, fv.FileBuildPart);
+            Console.WriteLine($"file version {fileVersion}: {(fileVersion == latest.Version ? "matches the tag" : "DOES NOT match the tag")}");
+            var sig = Authenticode.Verify(file);
+            Console.WriteLine($"signature: {(sig.Valid ? sig.Subject : "none (unsigned release)")}");
+        }
+        return 0;
+    }
+
+    static int Network()
+    {
+        var fp = NetworkFingerprint.Compute();
+        Console.WriteLine(fp.Length > 0 ? fp.Replace("; ", Environment.NewLine) : "(offline: no interface with a default gateway)");
+        return 0;
+    }
 
     // ---------- paths ----------
     static string RepoRoot()

@@ -1,3 +1,7 @@
+## Yenilikler (0.3.2)
+
+- **Ağ testi raporu düzeltildi:** DNS düzeltmesi açıkken rapor, internet sağlayıcısının DNS'i Discord için yanlış cevap verse bile "DNS answers are correct" diyordu. Rapor artık ağın DNS sunucusunu doğrudan da soruyor, iki sonucu yan yana gösteriyor ve DNS düzeltmesinin açık olup olmadığını yazıyor. Yönlendirmede bir değişiklik yok.
+
 ## Yenilikler (0.3.1)
 
 - **macOS'ta güncelleme bildirimi:** Mac uygulaması da günde bir kez yeni sürüm olup olmadığına bakar ve paneldeki güç düğmesinin üstünde bir uyarı gösterir. **Güncelle** düğmesi bu Mac'e uygun zip dosyasını indirir, `SHA256SUMS.txt` ile doğrular, uygulamayı yerinde değiştirip yeniden açar; ardından tek bir parola arka plan servisini günceller. Bunun için uygulamanın **Applications** klasöründe olması gerekir. **Ayarlar** bölümünden kapatılabilir.
@@ -30,6 +34,10 @@ Uygulamanın Dock simgesi yoktur; menü çubuğundan çalışır. Kapatmak yönl
 
 **Ayarlar → TANILAMA → Ağ testi → Başlat**, ardından **Raporu kopyala** ve raporu gönderin.
 Yalnızca Discord yönlendirilir; diğer uygulamalar ve oyunlar normal bağlantınızı kullanır.
+
+## What's new in 0.3.2
+
+- **Network check report fixed:** with the DNS fix on, the report said "DNS answers are correct" even when the ISP's DNS gave wrong answers for Discord. It now also asks the network's DNS server directly, shows both results side by side and says whether the DNS fix is active. Routing itself is unchanged.
 
 ## What's new in 0.3.1
 

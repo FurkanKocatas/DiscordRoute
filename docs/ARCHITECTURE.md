@@ -220,7 +220,7 @@ capture itself is down.
   open at sign-in (HKCU Run, `--tray`), turn on when Windows starts, close to tray, method
   (Automatic / DPI bypass / WireGuard + profile), route voice through the engine. First click on a
   machine without the service runs the elevated installer (one UAC prompt).
-- Updates: the installed UI asks GitHub once a day (switch in Settings, on by default) which
+- Updates: the installed UI asks GitHub every 6 hours (switch in Settings, on by default) which
   release is latest, through the `/releases/latest` redirect rather than the REST API (whose 60
   requests an hour are per IP, often shared by an office or CGNAT). A newer release shows a banner,
   a tray item and one tray notification. **Update** downloads `DiscordRoute.exe` to

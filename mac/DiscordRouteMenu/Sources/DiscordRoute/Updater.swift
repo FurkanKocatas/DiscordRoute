@@ -8,7 +8,7 @@ private let updateLog = Logger(subsystem: "io.github.furkankocatas.discordroute"
 
 /// Update notifier, like the Windows app's (src/DiscordRoute.App/UpdateService.cs).
 ///
-/// Check: once a day (switch in Settings, on by default; "Check now" any time) the app asks GitHub
+/// Check: every 6 hours (switch in Settings, on by default; "Check now" any time) the app asks GitHub
 /// which release is the latest. /releases/latest redirects to /releases/tag/vX.Y.Z, so no REST API is
 /// used (its 60 requests an hour are per IP address, often shared by a whole office or carrier NAT).
 ///
@@ -63,7 +63,7 @@ final class Updater: ObservableObject {
         }
     }
 
-    /// Daily checks, the first one 20 s after launch. Development builds (version "dev") never check by themselves.
+    /// Checks every 6 hours, the first one 20 s after launch. Development builds (version "dev") never check by themselves.
     private func startAutomatic() {
         guard ReleaseFeed.parse(current) != nil else { return }
         timer = Timer.scheduledTimer(withTimeInterval: 3600, repeats: true) { [weak self] _ in
@@ -75,9 +75,14 @@ final class Updater: ObservableObject {
         }
     }
 
+    /// How often the app asks GitHub. The timer wakes every hour, so the bar sits half an hour lower:
+    /// the sixth wake after a check passes it, not the seventh.
+    static let automaticInterval: TimeInterval = 6 * 3600
+
     private func automaticCheck() async {
         guard autoCheck else { return }
-        if let last = UserDefaults.standard.object(forKey: Keys.last) as? Date, Date().timeIntervalSince(last) < 23 * 3600 { return }
+        if let last = UserDefaults.standard.object(forKey: Keys.last) as? Date,
+           Date().timeIntervalSince(last) < Self.automaticInterval - 1800 { return }
         await check(manual: false)
     }
 

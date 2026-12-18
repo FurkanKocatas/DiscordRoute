@@ -63,7 +63,7 @@ app is the UI. Details: [docs/MACOS.md](docs/MACOS.md).
 4. Settings (gear icon): language (English / Türkçe), check for updates, open at sign-in, turn on
    when Windows starts, close to tray, method (Automatic / DPI bypass / WireGuard profile), route voice
    through the engine, network check.
-5. Updates: the installed app looks for a new release once a day and shows a banner (and a tray
+5. Updates: the installed app looks for a new release every 6 hours and shows a banner (and a tray
    notification) when there is one. **Update** downloads it, checks it against the release's
    `SHA256SUMS.txt` and installs it after one UAC prompt. Settings has **Check now** and an off switch.
 6. Uninstall from Settings. The packet filter driver stays unless you run
@@ -78,7 +78,7 @@ app is the UI. Details: [docs/MACOS.md](docs/MACOS.md).
    when off, amber while retrying. There is no Dock icon.
 3. Settings (gear icon): language, check for updates, open at login, turn on when the Mac starts,
    method, WireGuard profile, route voice, network check, open logs, uninstall.
-4. Updates: once a day the app looks for a new release and shows a banner in its panel. **Update**
+4. Updates: every 6 hours the app looks for a new release and shows a banner in its panel. **Update**
    downloads the zip for this Mac, checks it against `SHA256SUMS.txt`, replaces the app and reopens
    it; then one password updates the background daemon. This needs the app in a folder you can
    write (Applications); otherwise the release page opens.
@@ -139,7 +139,7 @@ each of Discord's five main names per method tried, and the voice check (Discord
 `latency.discord.media`, then a voice discovery packet to two of its servers; the answer contains your
 public address, which is not read or kept); and, only when you run the network check, a request to
 `cloudflare.com/cdn-cgi/trace` (its report shows the Cloudflare location code, not your IP address).
-On Windows and macOS, unless you turn it off in Settings, the app also asks `github.com` once a day which
+On Windows and macOS, unless you turn it off in Settings, the app also asks `github.com` every 6 hours which
 release is the latest (a plain page request, no identifiers) and downloads it only when you click
 **Update**. On macOS, with "route voice" on, it also reads Discord's voice region list from
 `latency.discord.media`.

@@ -1,3 +1,8 @@
+## Yenilikler (0.3.4)
+
+- **Güncelleme kontrolü 6 saatte bir:** uygulama yeni sürüm olup olmadığına artık günde bir kez yerine 6 saatte bir bakar (Windows ve macOS), böylece yeni sürümler daha çabuk görünür. **Ayarlar → Şimdi kontrol et** her zaman çalışır; kontrol **Ayarlar** bölümünden kapatılabilir.
+- 0.3.0 veya sonrasını kullanıyorsanız bu sürüm uygulamanın içinden önerilir.
+
 ## Yenilikler (0.3.3)
 
 - **Her Discord sunucusu için ayrı yöntem (Windows):** açılışta uygulama, Discord'un ihtiyaç duyduğu beş sunucunun (giriş, bağlantı, medya, güncelleme, indirme) her biri için çalışan en hafif yöntemi ayrı ayrı seçer. Bir ağ sunucuları farklı engelliyorsa yalnızca engeli aşılamayan sunucu daha güçlü bir yönteme geçer. Superonline'da Discord'un "Update failed" döngüsünde kalması bu yüzden oluyordu.
@@ -44,6 +49,11 @@ Uygulamanın Dock simgesi yoktur; menü çubuğundan çalışır. Kapatmak yönl
 
 **Ayarlar → TANILAMA → Ağ testi → Başlat**, ardından **Raporu kopyala** ve raporu gönderin.
 Yalnızca Discord yönlendirilir; diğer uygulamalar ve oyunlar normal bağlantınızı kullanır.
+
+## What's new in 0.3.4
+
+- **Update check every 6 hours:** the app now looks for a new version every 6 hours instead of once a day (Windows and macOS), so new versions show up sooner. **Settings → Check now** works any time; the check can be turned off in **Settings**.
+- On 0.3.0 or later this version is offered inside the app.
 
 ## What's new in 0.3.3
 

@@ -47,7 +47,7 @@ static class UserPrefs
         set => Set("FirstRunDone", value ? 1 : 0);
     }
 
-    /// <summary>Look for a new release on GitHub once a day (on by default). Nothing installs without a click.</summary>
+    /// <summary>Look for a new release on GitHub every 6 hours (on by default). Nothing installs without a click.</summary>
     public static bool CheckForUpdates
     {
         get => Get("CheckForUpdates", 1) == 1;

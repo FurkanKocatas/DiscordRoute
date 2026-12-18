@@ -7,7 +7,7 @@ using DiscordRoute.Core.Updates;
 namespace DiscordRoute.App;
 
 /// <summary>
-/// Update notifier. The installed copy checks GitHub once a day (setting, on by default); a manual
+/// Update notifier. The installed copy checks GitHub every 6 hours (setting, on by default); a manual
 /// check works from any copy. "Update" downloads DiscordRoute.exe of the new release, accepts it only
 /// if its SHA256 matches the release's SHA256SUMS.txt, its file version matches the release tag and,
 /// once DiscordRoute is code-signed, it is signed by the same publisher. Then it starts the download,
@@ -33,7 +33,7 @@ sealed class UpdateService
     public static string UpdatesDir => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "DiscordRoute", "updates");
     static bool IsInstalledCopy => string.Equals(Path.GetFullPath(AppPaths.CurrentExe), AppPaths.InstalledExe, StringComparison.OrdinalIgnoreCase);
 
-    /// <summary>Daily checks from the installed copy; shows a release seen by an earlier check right away.</summary>
+    /// <summary>Checks every 6 hours from the installed copy; shows a release seen by an earlier check right away.</summary>
     public void StartAutomatic()
     {
         if (!IsInstalledCopy) return;
@@ -50,9 +50,15 @@ sealed class UpdateService
         first.Start();
     }
 
+    /// <summary>
+    /// How often the installed copy asks GitHub. The timer wakes every hour, so the bar sits half an hour
+    /// lower: the sixth wake after a check passes it, not the seventh.
+    /// </summary>
+    public static readonly TimeSpan AutomaticInterval = TimeSpan.FromHours(6);
+
     async Task AutomaticCheckAsync()
     {
-        if (!UserPrefs.CheckForUpdates || DateTime.UtcNow - UserPrefs.LastUpdateCheck < TimeSpan.FromHours(23)) return;
+        if (!UserPrefs.CheckForUpdates || DateTime.UtcNow - UserPrefs.LastUpdateCheck < AutomaticInterval - TimeSpan.FromMinutes(30)) return;
         await CheckAsync(manual: false);
     }
 

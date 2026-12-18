@@ -34,14 +34,14 @@ public static class NetworkReport
         sb.AppendLine(server is null
             ? $"DNS vs DNS-over-HTTPS ({OsName} resolver; no DNS server found for this network):"
             : $"DNS vs DNS-over-HTTPS:    network DNS server {server}, asked directly | {OsName} resolver");
-        var ips = new Dictionary<string, IPAddress>();
+        var answers = new List<(string Host, string[] Doh)>();
         bool networkWrong = false, systemWrong = false;
         foreach (var h in Hosts)
         {
             string[] doh = [];
             try { doh = (await BlockingProbe.ResolveDohAsync(h, ct)).Order().ToArray(); }
             catch (Exception) when (!ct.IsCancellationRequested) { }
-            if (doh.Length > 0) ips[h] = IPAddress.Parse(doh[0]);
+            answers.Add((h, doh));
 
             var (sysText, sysBad) = await SystemAnswerAsync(h, doh, ct);
             systemWrong |= sysBad;
@@ -66,38 +66,117 @@ public static class NetworkReport
         sb.AppendLine();
 
         sb.AppendLine("TLS to the real address:  plain | TCP split | record split | record+TCP split");
+        sb.AppendLine("  (each name on its own Discord address; splits are tried before plain)");
+        var ips = PickAddresses(answers);
+        // The control runs before and after: an unrelated name that reached discord.com's address before
+        // the blocked attempts and not after them means the network cuts the address itself off for a while.
+        TlsResult? ctlBefore = null, ctlAfter = null;
+        if (ips.TryGetValue("discord.com", out var dip)) ctlBefore = await BlockingProbe.CheckTlsAsync("example.com", dip, TlsMode.Plain, ct);
         int blocked = 0, fixedRecord = 0, fixedStrong = 0;
+        var notFixed = new List<string>();
         foreach (var (h, ip) in ips)
         {
             progress?.Invoke(h);
-            var res = new List<TlsResult>();
-            foreach (var m in Enum.GetValues<TlsMode>()) res.Add(await BlockingProbe.CheckTlsAsync(h, ip, m, ct));
-            sb.AppendLine($"  {h,-24} " + string.Join("  ", res.Select(r => r.Ok ? "OK  " : "FAIL")));
-            if (!res[0].Ok)
+            var res = new TlsResult[TestOrder.Length];
+            foreach (var m in TestOrder) res[(int)m] = await BlockingProbe.CheckTlsAsync(h, ip, m, ct);
+            sb.AppendLine($"  {h,-24} " + string.Join("  ", res.Select(r => r.Ok ? "OK  " : "FAIL")) + $"   {ip}");
+            foreach (var g in res.Where(r => !r.Ok).GroupBy(r => Short(r.Detail)))
+                sb.AppendLine($"      {string.Join(", ", g.Select(r => ModeName(r.Mode)))}: {g.Key}");
+            if (!res[(int)TlsMode.Plain].Ok)
             {
                 blocked++;
-                if (res[2].Ok) fixedRecord++;
-                else if (res[3].Ok) fixedStrong++;
-                sb.AppendLine($"      plain: {Short(res[0].Detail)}");
+                if (res[(int)TlsMode.RecordSplitAtSni].Ok) fixedRecord++;
+                else if (res[(int)TlsMode.RecordAndTcpSplit].Ok) fixedStrong++;
+                else notFixed.Add(h);
             }
         }
-        if (ips.TryGetValue("discord.com", out var dip))
+        if (dip is not null)
         {
-            var ctl = await BlockingProbe.CheckTlsAsync("example.com", dip, TlsMode.Plain, ct);
-            sb.AppendLine($"  control (Discord IP, other name): {(ctl.Ok ? "OK (no IP block)" : "FAIL " + Short(ctl.Detail))}");
+            ctlAfter = await BlockingProbe.CheckTlsAsync("example.com", dip, TlsMode.Plain, ct);
+            sb.AppendLine($"  control (discord.com's address, other name): before {Ctl(ctlBefore)}, after {Ctl(ctlAfter)}");
         }
         progress?.Invoke("voice");
         sb.AppendLine($"  WARP endpoint 162.159.192.1:2408/udp: {await UdpReachableNote(ct)}");
+        // Voice: Discord's region servers answer the voice IP discovery packet (the answer's address is not read).
+        bool? voiceOk = null;
+        try
+        {
+            var voice = await VoiceProbe.CheckAsync(ct);
+            if (voice.Count > 0) voiceOk = voice.Any(v => v.Ok);
+            sb.AppendLine($"  Voice UDP {VoiceProbe.Port} (Discord region servers): " +
+                (voice.Count == 0 ? "no regions listed" : string.Join(", ", voice.Select(v => $"{v.Region} {v.Ip} " + (v.Ok ? $"OK {v.Ms:F0} ms" : "no answer")))));
+        }
+        catch (Exception e) when (!ct.IsCancellationRequested) { sb.AppendLine("  Voice UDP: not checked: " + Short(e.GetBaseException().Message)); }
+        sb.AppendLine();
+
+        // What the service's own relay would use for each name: the first strategy, lightest first, that completes a handshake.
+        sb.AppendLine("DiscordRoute's own methods (first that works, lightest first):");
+        foreach (var (h, ip) in ips)
+        {
+            progress?.Invoke(h);
+            var failed = new List<string>();
+            string? works = null;
+            foreach (var s in Desync.DesyncStrategy.Catalog)
+            {
+                var r = await BlockingProbe.CheckTlsAsync(h, ip, s, ct, timeoutSeconds: 5);
+                if (r.Ok) { works = s.Name; break; }
+                failed.Add($"{s.Name}: {r.Detail.Split(':')[0]}");
+            }
+            sb.AppendLine($"  {h,-24} {works ?? "none"}" + (failed.Count > 0 ? $"   (failed {string.Join(", ", failed)})" : ""));
+        }
         sb.AppendLine();
 
         sb.AppendLine("Verdict:");
         if (blocked == 0) sb.AppendLine("  Discord is not blocked by TLS filtering here.");
         else if (fixedRecord == blocked) sb.AppendLine("  DPI bypass works (TLS record split).");
         else if (fixedRecord + fixedStrong == blocked) sb.AppendLine("  DPI bypass works (record split sent as separate TCP segments).");
-        else sb.AppendLine($"  Simple splitting does not get through for {blocked - fixedRecord - fixedStrong} host(s): the app tries forged-hello methods automatically; if those fail too, a WireGuard/WARP profile is needed.");
+        else sb.AppendLine($"  Simple splitting does not get through for {string.Join(", ", notFixed)}: the app tries its other methods for each server automatically (see DiscordRoute's own methods above, and forged hellos); for a server none reaches, a WireGuard/WARP profile is needed.");
+        if (ControlVerdict(ctlBefore?.Ok, ctlAfter?.Ok) is { } cv) sb.AppendLine(cv);
+        if (voiceOk == false) sb.AppendLine("  Discord voice's UDP got no answer here: voice may need the tunnel (a WireGuard profile).");
         sb.AppendLine(DnsVerdict(server is not null, networkWrong, systemWrong, fix));
         return sb.ToString();
     }
+
+    /// <summary>Execution order: the splits first, so a cut-off triggered by the plain (blocked) hello cannot spoil them.</summary>
+    static readonly TlsMode[] TestOrder = [TlsMode.RecordSplitAtSni, TlsMode.RecordAndTcpSplit, TlsMode.TcpSplit, TlsMode.Plain];
+
+    static string ModeName(TlsMode m) => m switch
+    {
+        TlsMode.Plain => "plain",
+        TlsMode.TcpSplit => "TCP split",
+        TlsMode.RecordSplitAtSni => "record split",
+        _ => "record+TCP split",
+    };
+
+    static string Ctl(TlsResult? r) => r is null ? "not run" : r.Ok ? "OK" : "FAIL " + Short(r.Detail);
+
+    /// <summary>
+    /// One address per name, each different where the answers allow: discord.com and updates.discord.com
+    /// share their addresses, and testing both on one address mixed a name filter with an address cut-off.
+    /// </summary>
+    public static Dictionary<string, IPAddress> PickAddresses(IEnumerable<(string Host, string[] Doh)> answers)
+    {
+        var used = new HashSet<string>();
+        var picked = new Dictionary<string, IPAddress>();
+        foreach (var (host, doh) in answers)
+        {
+            if (doh.Length == 0) continue;
+            var ip = doh.FirstOrDefault(a => !used.Contains(a)) ?? doh[0];
+            used.Add(ip);
+            picked[host] = IPAddress.Parse(ip);
+        }
+        return picked;
+    }
+
+    /// <summary>The verdict line for the control (an unrelated name on discord.com's address), or null when it says nothing.</summary>
+    public static string? ControlVerdict(bool? before, bool? after) => (before, after) switch
+    {
+        (true, false) => "  After the blocked attempts the network cut off the Discord address itself for a while (an unrelated name failed too):"
+                         + " Discord's own retries can keep its servers unreachable.",
+        (false, _) => "  The Discord address did not answer even for an unrelated name: an address block, or a cut-off from earlier attempts"
+                      + " (close Discord, wait a few minutes and run the check again).",
+        _ => null,
+    };
 
     /// <summary>The DNS line of the verdict, from what the network's server and the system resolver answered.</summary>
     public static string DnsVerdict(bool networkAsked, bool networkWrong, bool systemWrong, bool? fixActive)

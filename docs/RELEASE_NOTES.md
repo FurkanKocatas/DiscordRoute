@@ -1,3 +1,13 @@
+## Yenilikler (0.3.3)
+
+- **Her Discord sunucusu için ayrı yöntem (Windows):** açılışta uygulama, Discord'un ihtiyaç duyduğu beş sunucunun (giriş, bağlantı, medya, güncelleme, indirme) her biri için çalışan en hafif yöntemi ayrı ayrı seçer. Bir ağ sunucuları farklı engelliyorsa yalnızca engeli aşılamayan sunucu daha güçlü bir yönteme geçer. Superonline'da Discord'un "Update failed" döngüsünde kalması bu yüzden oluyordu.
+- **DiscordRoute'un kendi DPI bypass yöntemleri:** ilk TLS mesajını farklı noktalardan bölen, bir parçayı sıra dışı gönderen ya da sunucunun yok saydığı fazladan bir bayt ekleyen yöntemler eklendi. Ek sürücü ya da program gerektirmez. Hiçbir yöntemin geçemediği sunucular, eklenmişse WireGuard profili üzerinden gider.
+- **Ses kontrolü:** açılışta Discord'un ses sunucularına UDP ile ulaşılıp ulaşılamadığına bakılır. Ulaşılamıyorsa ve bir WireGuard profili ekliyse ses onun üzerinden gider; yoksa durum satırı bunu söyler.
+- **"Bağlantı sorunu" durumu:** Discord'a üst üste üç kontrolde ulaşılamazsa pencere "Açık" yerine "Bağlantı sorunu" gösterir ve bağlantı geri gelince kendiliğinden düzelir.
+- **Düzeltmeler:** servis bazı durumlarda her denemede "engines.log is being used by another process" hatasıyla takılıyordu. Paket kaybı ölçümü bazı sağlayıcılarda gerçekte olmayan %40 kayıp gösteriyordu.
+- **Ağ testi raporu:** her sunucu kendi adresinde test edilir, her hatanın sebebi yazılır; DiscordRoute'un kendi yöntemlerinden hangisinin çalıştığı ve ses bağlantısı da gösterilir.
+- 0.3.0 veya sonrasını kullanıyorsanız bu sürüm uygulamanın içinden önerilir: beklemeden almak için **Ayarlar → Şimdi kontrol et**.
+
 ## Yenilikler (0.3.2)
 
 - **Ağ testi raporu düzeltildi:** DNS düzeltmesi açıkken rapor, internet sağlayıcısının DNS'i Discord için yanlış cevap verse bile "DNS answers are correct" diyordu. Rapor artık ağın DNS sunucusunu doğrudan da soruyor, iki sonucu yan yana gösteriyor ve DNS düzeltmesinin açık olup olmadığını yazıyor. Yönlendirmede bir değişiklik yok.
@@ -34,6 +44,16 @@ Uygulamanın Dock simgesi yoktur; menü çubuğundan çalışır. Kapatmak yönl
 
 **Ayarlar → TANILAMA → Ağ testi → Başlat**, ardından **Raporu kopyala** ve raporu gönderin.
 Yalnızca Discord yönlendirilir; diğer uygulamalar ve oyunlar normal bağlantınızı kullanır.
+
+## What's new in 0.3.3
+
+- **A method per Discord server (Windows):** at start the app picks, for each of the five servers Discord needs (login, gateway, media, updates, downloads), the lightest method that gets through. When a network treats servers differently, only the one that is still blocked moves to a stronger method. This is what kept Discord in its "Update failed" loop on Superonline.
+- **DiscordRoute's own DPI bypass methods:** the first TLS message can now be cut at other points, have one piece sent out of order, or carry one extra byte the server drops. No extra driver or program. Servers no method reaches go through the WireGuard profile, if one is added.
+- **Voice check:** at start the app checks whether Discord's voice servers answer over UDP. If not and a WireGuard profile is added, voice goes through it; otherwise the status says so.
+- **"Connection problem" state:** when Discord cannot be reached for three checks in a row, the window shows "Connection problem" instead of "On", and goes back by itself once it can.
+- **Fixes:** in some cases the service got stuck, failing every retry with "engines.log is being used by another process". The packet loss figure could show 40 % on some ISPs that Discord did not actually have.
+- **Network check report:** each server is tested on its own address, every failure shows its cause, and the report shows which of DiscordRoute's own methods works and whether voice gets through.
+- On 0.3.0 or later this version is offered inside the app: **Settings → Check now** to get it right away.
 
 ## What's new in 0.3.2
 

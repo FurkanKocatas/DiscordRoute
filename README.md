@@ -35,6 +35,14 @@ DNS rule (Windows NRPT) sends just those names to sing-box's DNS-over-HTTPS reso
 routes or adapter DNS are changed. When the PC moves to another network (another Wi-Fi, a phone
 hotspot, another ISP), the check runs again and the bypass is chosen for the new network.
 
+On Windows the method is chosen per Discord server: at each start a short trial picks, for each of
+the names Discord needs, the lightest method that gets through (record split, record + TCP split,
+DiscordRoute's own desync relay, a forged hello, or the WireGuard profile), because a network can
+block one name harder than another. The desync relay is DiscordRoute's own code: it cuts the
+ClientHello at other points, sends one piece out of order or adds a byte the server drops, with
+ordinary sockets and no extra driver. A voice check sends Discord's voice discovery packet to its
+region servers and moves voice to the WireGuard profile where UDP gets no answer.
+
 macOS has no per-process capture without a paid Network Extension, so there DiscordRoute routes **by
 destination**: sing-box's TUN carries only Discord's address ranges, every other route stays as it is,
 and the Discord-only DNS fix uses `/etc/resolver` files. A root daemon (launchd) owns it; the menu bar
@@ -126,7 +134,10 @@ Free code signing provided by [SignPath.io](https://about.signpath.io), certific
 DiscordRoute does not collect or send any data about you. The only network requests it makes itself:
 downloading the engines from their official GitHub releases during installation; DNS-over-HTTPS
 lookups of Discord's names at Cloudflare (1.1.1.1); periodic health checks to `discord.com` and a
-UDP DNS query to 1.1.1.1 through the engine; and, only when you run the network check, a request to
+UDP DNS query to 1.1.1.1 through the engine; on Windows, when routing starts, one HTTPS request to
+each of Discord's five main names per method tried, and the voice check (Discord's region list from
+`latency.discord.media`, then a voice discovery packet to two of its servers; the answer contains your
+public address, which is not read or kept); and, only when you run the network check, a request to
 `cloudflare.com/cdn-cgi/trace` (its report shows the Cloudflare location code, not your IP address).
 On Windows and macOS, unless you turn it off in Settings, the app also asks `github.com` once a day which
 release is the latest (a plain page request, no identifiers) and downloads it only when you click

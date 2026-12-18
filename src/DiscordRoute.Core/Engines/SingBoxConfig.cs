@@ -12,6 +12,31 @@ public enum RouteMode
     WireGuard,
 }
 
+public enum MethodKind { Direct, Fragment, Spoof, Desync, Tunnel }
+
+/// <summary>
+/// How a Discord name is sent in DPI mode: unchanged, TLS record split by sing-box (Strong: records also
+/// in separate TCP segments), record split after a forged hello (sing-box tls_spoof, needs admin),
+/// through DiscordRoute's own desync relay (<see cref="Desync"/> names a strategy), or through the tunnel.
+/// </summary>
+public sealed record BypassMethod(MethodKind Kind, bool Strong = false, string? Spoof = null, string? Desync = null)
+{
+    public static readonly BypassMethod Direct = new(MethodKind.Direct);
+    public static readonly BypassMethod RecordSplit = new(MethodKind.Fragment);
+
+    public string Name => Kind switch
+    {
+        MethodKind.Direct => "plain",
+        MethodKind.Fragment => Strong ? "record+TCP split" : "record split",
+        MethodKind.Spoof => $"forged hello ({Spoof})",
+        MethodKind.Desync => $"desync {Desync}",
+        _ => "tunnel",
+    };
+}
+
+/// <summary>Exact names (no subdomains) that take another method than the rest of Discord.</summary>
+public sealed record HostRoute(string[] Domains, BypassMethod Method);
+
 /// <summary>
 /// Builds a sing-box 1.14 config (format checked against the v1.14.9 tag: endpoints, rule actions,
 /// new DNS server format; legacy inbound sniff fields are rejected by 1.14 and are not used).
@@ -50,7 +75,12 @@ public static class SingBoxConfig
         string? SpoofMethod = null,           // wrong-sequence | wrong-md5 | wrong-checksum | wrong-ack | wrong-timestamp
         string DohServer = "1.1.1.1",         // DoH resolver IP used in Dpi mode (Cloudflare or Google)
         TunOptions? Tun = null,               // macOS: capture by destination through a TUN (null on Windows)
-        int DnsListenPort = 53);              // port of the DNS inbound (NRPT needs 53; macOS resolver files can name another)
+        int DnsListenPort = 53,               // port of the DNS inbound (NRPT needs 53; macOS resolver files can name another)
+        IReadOnlyList<HostRoute>? HostRoutes = null, // Dpi mode: per-name methods, checked before the rest of Discord
+        BypassMethod? DefaultMethod = null,   // Dpi mode: method for the rest of Discord (null: from StrongFragment/SpoofSni)
+        int RelayPort = 0,                    // DiscordRoute's desync relay (SOCKS5 on loopback), for Desync methods
+        string? RelayPassword = null,
+        bool UdpViaTunnel = false);           // Dpi mode: Discord's UDP (voice) through the tunnel, where the network drops it
 
     /// <summary>
     /// macOS capture: a TUN with auto_route limited to <paramref name="RouteAddresses"/>, so only those
@@ -82,60 +112,39 @@ public static class SingBoxConfig
         }.ToArray()) rules.Add(r!.DeepClone());
 
         JsonArray endpoints = [];
+        JsonArray extraOutbounds = [];
         string final;
         JsonObject dns;
 
         if (o.Mode == RouteMode.Dpi)
         {
-            var fragment = new JsonObject
+            // Names with their own method first (exact match), then the rest of Discord.
+            var defaultMethod = o.DefaultMethod ?? (o.SpoofSni is not null
+                ? new BypassMethod(MethodKind.Spoof, o.StrongFragment, o.SpoofMethod)
+                : new BypassMethod(MethodKind.Fragment, o.StrongFragment));
+            if (o.UdpViaTunnel)
+                rules.Add(new JsonObject { ["network"] = "udp", ["action"] = "route", ["outbound"] = WgTag });
+            foreach (var hr in o.HostRoutes ?? [])
+                rules.Add(Apply(new JsonObject { ["domain"] = Strings(hr.Domains) }, hr.Method, o.SpoofSni));
+            var fragment = new JsonObject();
+            if (!o.FragmentAllTls) fragment["domain_suffix"] = Strings(DiscordDomains);
+            else fragment["protocol"] = "tls";
+            rules.Add(Apply(fragment, defaultMethod, o.SpoofSni));
+
+            var methods = (o.HostRoutes ?? []).Select(h => h.Method).Append(defaultMethod).ToList();
+            foreach (var ob in DesyncOutbounds(methods, o.RelayPort, o.RelayPassword)) extraOutbounds.Add(ob);
+            if (o.UdpViaTunnel || methods.Any(m => m.Kind == MethodKind.Tunnel))
             {
-                ["action"] = "route",
-                ["outbound"] = DirectTag,
-                ["tls_record_fragment"] = true,
-            };
-            if (o.StrongFragment) fragment["tls_fragment"] = true;
-            if (o.SpoofSni is not null)
-            {
-                fragment["tls_spoof"] = o.SpoofSni;
-                if (o.SpoofMethod is not null) fragment["tls_spoof_method"] = o.SpoofMethod;
+                if (o.WireGuard is null || o.WireGuardEndpointIp is null)
+                    throw new ArgumentException("a tunnel method needs a parsed WireGuard config and a resolved endpoint IP");
+                endpoints.Add(WireGuardEndpoint(o.WireGuard, o.WireGuardEndpointIp));
             }
-            if (!o.FragmentAllTls)
-                fragment["domain_suffix"] = new JsonArray(DiscordDomains.Select(d => (JsonNode)JsonValue.Create(d)!).ToArray());
-            else
-                fragment["protocol"] = "tls";
-            rules.Add(fragment);
             final = DirectTag;
-            dns = new JsonObject
-            {
-                ["servers"] = new JsonArray { new JsonObject { ["type"] = "https", ["tag"] = "doh", ["server"] = o.DohServer } },
-                ["final"] = "doh",
-            };
+            dns = DohDns(o.DohServer);
         }
         else
         {
-            var wg = o.WireGuard!;
-            var peer = wg.Peers[0];
-            var peerNode = new JsonObject
-            {
-                ["address"] = o.WireGuardEndpointIp,
-                ["port"] = peer.EndpointPort,
-                ["public_key"] = peer.PublicKey,
-                ["allowed_ips"] = new JsonArray(peer.AllowedIps.Select(a => (JsonNode)JsonValue.Create(a)!).ToArray()),
-                ["persistent_keepalive_interval"] = peer.PersistentKeepalive ?? 25,
-            };
-            if (peer.PresharedKey is not null) peerNode["pre_shared_key"] = peer.PresharedKey;
-            if (peer.Reserved is not null) peerNode["reserved"] = new JsonArray(peer.Reserved.Select(b => (JsonNode)JsonValue.Create((int)b)!).ToArray());
-
-            endpoints.Add(new JsonObject
-            {
-                ["type"] = "wireguard",
-                ["tag"] = WgTag,
-                ["system"] = false,                 // userspace stack: no adapter, no routes, no admin needed
-                ["mtu"] = wg.Mtu ?? 1280,           // WARP needs 1280; sing-box default is 1408
-                ["address"] = new JsonArray(wg.Addresses.Select(a => (JsonNode)JsonValue.Create(a)!).ToArray()),
-                ["private_key"] = wg.PrivateKey,
-                ["peers"] = new JsonArray { peerNode },
-            });
+            endpoints.Add(WireGuardEndpoint(o.WireGuard!, o.WireGuardEndpointIp!));
             final = WgTag;
             // Fail-closed by construction: there is no rule to "direct", so if the tunnel is down
             // Discord's connections fail instead of leaking to the ISP.
@@ -161,7 +170,8 @@ public static class SingBoxConfig
                     ["users"] = new JsonArray { new JsonObject { ["username"] = o.SocksUser, ["password"] = o.SocksPassword } },
                 },
             },
-            ["outbounds"] = new JsonArray { new JsonObject { ["type"] = "direct", ["tag"] = DirectTag } },
+            ["outbounds"] = new JsonArray(new JsonNode[] { new JsonObject { ["type"] = "direct", ["tag"] = DirectTag } }
+                .Concat(extraOutbounds.Select(x => x!.DeepClone())).ToArray()),
             ["route"] = new JsonObject { ["rules"] = rules, ["final"] = final },
             ["experimental"] = new JsonObject
             {
@@ -198,4 +208,139 @@ public static class SingBoxConfig
             });
         return root.ToJsonString(new JsonSerializerOptions { WriteIndented = true });
     }
+
+    /// <summary>
+    /// A short-lived sing-box that tries several methods at once, without ProxiFyre and without touching
+    /// Discord: one SOCKS inbound per method (same login), each routed with that method whatever the
+    /// destination. The planner fetches each Discord name through each inbound to pick per-name methods.
+    /// </summary>
+    public sealed record TrialOptions(
+        IReadOnlyList<(int Port, BypassMethod Method)> Inbounds,
+        string SocksUser,
+        string SocksPassword,
+        string LogPath,
+        string DohServer = "1.1.1.1",
+        int RelayPort = 0,
+        string? RelayPassword = null,
+        WireGuardConfig? WireGuard = null,
+        string? WireGuardEndpointIp = null,
+        string SpoofSni = "www.google.com");
+
+    public static string BuildTrial(TrialOptions t)
+    {
+        var inbounds = new JsonArray();
+        var rules = new JsonArray();
+        var tags = new List<string>();
+        for (int i = 0; i < t.Inbounds.Count; i++)
+        {
+            var tag = $"trial-{i}";
+            tags.Add(tag);
+            inbounds.Add(new JsonObject
+            {
+                ["type"] = "socks",
+                ["tag"] = tag,
+                ["listen"] = "127.0.0.1",
+                ["listen_port"] = t.Inbounds[i].Port,
+                ["users"] = new JsonArray { new JsonObject { ["username"] = t.SocksUser, ["password"] = t.SocksPassword } },
+            });
+        }
+        rules.Add(new JsonObject { ["inbound"] = Strings(tags), ["action"] = "sniff" });
+        for (int i = 0; i < t.Inbounds.Count; i++)
+            rules.Add(Apply(new JsonObject { ["inbound"] = tags[i] }, t.Inbounds[i].Method, t.SpoofSni));
+
+        var methods = t.Inbounds.Select(x => x.Method).ToList();
+        var outbounds = new JsonArray { new JsonObject { ["type"] = "direct", ["tag"] = DirectTag } };
+        foreach (var ob in DesyncOutbounds(methods, t.RelayPort, t.RelayPassword)) outbounds.Add(ob);
+        var root = new JsonObject
+        {
+            ["log"] = new JsonObject { ["level"] = "info", ["output"] = t.LogPath, ["timestamp"] = true },
+            ["dns"] = DohDns(t.DohServer),
+            ["inbounds"] = inbounds,
+            ["outbounds"] = outbounds,
+            ["route"] = new JsonObject { ["rules"] = rules, ["final"] = DirectTag },
+        };
+        if (methods.Any(m => m.Kind == MethodKind.Tunnel))
+        {
+            if (t.WireGuard is null || t.WireGuardEndpointIp is null)
+                throw new ArgumentException("a tunnel method needs a parsed WireGuard config and a resolved endpoint IP");
+            root["endpoints"] = new JsonArray { WireGuardEndpoint(t.WireGuard, t.WireGuardEndpointIp) };
+        }
+        return root.ToJsonString(new JsonSerializerOptions { WriteIndented = true });
+    }
+
+    /// <summary>Adds the route action for a method to a rule that already has its match fields.</summary>
+    static JsonObject Apply(JsonObject rule, BypassMethod m, string? spoofSni)
+    {
+        if (m.Kind == MethodKind.Desync) rule["network"] = "tcp"; // the relay speaks SOCKS CONNECT only; QUIC falls back to TCP
+        rule["action"] = "route";
+        rule["outbound"] = m.Kind switch
+        {
+            MethodKind.Desync => DesyncTag(m.Desync!),
+            MethodKind.Tunnel => WgTag,
+            _ => DirectTag,
+        };
+        if (m.Kind is MethodKind.Fragment or MethodKind.Spoof)
+        {
+            rule["tls_record_fragment"] = true;
+            if (m.Strong) rule["tls_fragment"] = true;
+        }
+        if (m.Kind == MethodKind.Spoof)
+        {
+            rule["tls_spoof"] = spoofSni ?? "www.google.com";
+            if (m.Spoof is not null) rule["tls_spoof_method"] = m.Spoof;
+        }
+        return rule;
+    }
+
+    public static string DesyncTag(string strategy) => "desync-" + strategy;
+
+    static IEnumerable<JsonObject> DesyncOutbounds(IEnumerable<BypassMethod> methods, int port, string? password)
+    {
+        var names = methods.Where(m => m.Kind == MethodKind.Desync).Select(m => m.Desync!).Distinct().ToList();
+        if (names.Count > 0 && (port <= 0 || password is null))
+            throw new ArgumentException("a desync method needs the relay's port and password");
+        return names.Select(n => new JsonObject
+        {
+            ["type"] = "socks",
+            ["tag"] = DesyncTag(n),
+            ["server"] = "127.0.0.1",
+            ["server_port"] = port,
+            ["version"] = "5",
+            ["username"] = n,          // the relay reads the strategy from the login name
+            ["password"] = password,
+        });
+    }
+
+    static JsonObject DohDns(string server) => new()
+    {
+        ["servers"] = new JsonArray { new JsonObject { ["type"] = "https", ["tag"] = "doh", ["server"] = server } },
+        ["final"] = "doh",
+    };
+
+    static JsonObject WireGuardEndpoint(WireGuardConfig wg, string endpointIp)
+    {
+        var peer = wg.Peers[0];
+        var peerNode = new JsonObject
+        {
+            ["address"] = endpointIp,
+            ["port"] = peer.EndpointPort,
+            ["public_key"] = peer.PublicKey,
+            ["allowed_ips"] = Strings(peer.AllowedIps),
+            ["persistent_keepalive_interval"] = peer.PersistentKeepalive ?? 25,
+        };
+        if (peer.PresharedKey is not null) peerNode["pre_shared_key"] = peer.PresharedKey;
+        if (peer.Reserved is not null) peerNode["reserved"] = new JsonArray(peer.Reserved.Select(b => (JsonNode)JsonValue.Create((int)b)!).ToArray());
+        return new JsonObject
+        {
+            ["type"] = "wireguard",
+            ["tag"] = WgTag,
+            ["system"] = false,                 // userspace stack: no adapter, no routes, no admin needed
+            ["mtu"] = wg.Mtu ?? 1280,           // WARP needs 1280; sing-box default is 1408
+            ["address"] = Strings(wg.Addresses),
+            ["private_key"] = wg.PrivateKey,
+            ["peers"] = new JsonArray { peerNode },
+        };
+    }
+
+    static JsonArray Strings(IEnumerable<string> items) => new(items.Select(s => (JsonNode)JsonValue.Create(s)!).ToArray());
 }

@@ -75,17 +75,25 @@ public static class BlockingProbe
             .ToArray();
     }
 
-    public static async Task<TlsResult> CheckTlsAsync(string host, IPAddress ip, TlsMode mode, CancellationToken ct)
+    public static Task<TlsResult> CheckTlsAsync(string host, IPAddress ip, TlsMode mode, CancellationToken ct) =>
+        CheckTlsAsync(host, ip, mode, (_, net) => mode == TlsMode.Plain ? net : new ClientHelloSplitter(net, mode, Encoding.ASCII.GetBytes(host)), ct);
+
+    /// <summary>The same handshake with the ClientHello cut by one of DiscordRoute's own desync strategies.</summary>
+    public static Task<TlsResult> CheckTlsAsync(string host, IPAddress ip, Desync.DesyncStrategy strategy, CancellationToken ct, int timeoutSeconds = 8) =>
+        CheckTlsAsync(host, ip, TlsMode.Plain, (sock, net) => new Desync.DesyncStream(sock, net, strategy), ct, timeoutSeconds);
+
+    static async Task<TlsResult> CheckTlsAsync(string host, IPAddress ip, TlsMode mode, Func<Socket, NetworkStream, Stream> wrap,
+        CancellationToken ct, int timeoutSeconds = 8)
     {
         var sw = Stopwatch.StartNew();
         using var sock = DirectSockets.Apply(new Socket(ip.AddressFamily, SocketType.Stream, ProtocolType.Tcp) { NoDelay = true });
         try
         {
             using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
-            cts.CancelAfter(TimeSpan.FromSeconds(8));
+            cts.CancelAfter(TimeSpan.FromSeconds(timeoutSeconds));
             await sock.ConnectAsync(new IPEndPoint(ip, 443), cts.Token);
             var net = new NetworkStream(sock, ownsSocket: false);
-            Stream wire = mode == TlsMode.Plain ? net : new ClientHelloSplitter(net, mode, Encoding.ASCII.GetBytes(host));
+            Stream wire = wrap(sock, net);
             using var ssl = new SslStream(wire, leaveInnerStreamOpen: false);
             await ssl.AuthenticateAsClientAsync(new SslClientAuthenticationOptions { TargetHost = host }, cts.Token);
             var req = Encoding.ASCII.GetBytes($"GET / HTTP/1.1\r\nHost: {host}\r\nConnection: close\r\n\r\n");
@@ -97,8 +105,28 @@ public static class BlockingProbe
         }
         catch (Exception e)
         {
-            return new TlsResult(host, ip.ToString(), mode, false, e.GetBaseException().Message, sw.Elapsed.TotalMilliseconds);
+            return new TlsResult(host, ip.ToString(), mode, false, Describe(e, ct), sw.Elapsed.TotalMilliseconds);
         }
+    }
+
+    /// <summary>
+    /// Short English cause first ("reset", "timeout"), then the OS message, which is in the user's
+    /// language: a reset means a filter answered, a timeout that packets were dropped.
+    /// </summary>
+    public static string Describe(Exception e, CancellationToken ct)
+    {
+        for (var x = e; x is not null; x = x.InnerException)
+        {
+            switch (x)
+            {
+                case OperationCanceledException when !ct.IsCancellationRequested: return "timeout (no answer)";
+                case SocketException { SocketErrorCode: SocketError.ConnectionReset or SocketError.ConnectionAborted } s: return "reset: " + s.Message;
+                case SocketException { SocketErrorCode: SocketError.ConnectionRefused } s: return "refused: " + s.Message;
+                case SocketException { SocketErrorCode: SocketError.TimedOut } s: return "timeout: " + s.Message;
+                case System.Security.Authentication.AuthenticationException a: return "TLS: " + a.GetBaseException().Message;
+            }
+        }
+        return e.GetBaseException().Message;
     }
 }
 

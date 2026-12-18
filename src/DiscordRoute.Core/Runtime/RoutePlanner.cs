@@ -12,7 +12,7 @@ public static class RoutePlanner
 {
     /// <summary>What the network check decided for this run.</summary>
     public sealed record Plan(RouteMode Mode, bool Udp, bool FragmentAll, bool StrongFragment, bool? DnsPoisoned, string Detail,
-        string DohServer = "1.1.1.1", bool NeedsLadder = false);
+        string DohServer = "1.1.1.1", bool NeedsLadder = false, bool NotBlocked = false);
 
     /// <summary>
     /// Picks a reachable DoH server, checks DNS (system resolver vs DoH), then in Automatic mode the
@@ -44,7 +44,7 @@ public static class RoutePlanner
             var ips = await BlockingProbe.ResolveDohAsync("discord.com", ct, doh);
             var ip = IPAddress.Parse(ips.First());
             var plain = await BlockingProbe.CheckTlsAsync("discord.com", ip, TlsMode.Plain, ct);
-            if (plain.Ok) return new(RouteMode.Dpi, s.RouteVoiceUdp, false, false, poisoned, "Discord is not blocked here; DPI bypass kept on standby", doh);
+            if (plain.Ok) return new(RouteMode.Dpi, s.RouteVoiceUdp, false, false, poisoned, "Discord is not blocked here; DPI bypass kept on standby", doh, NotBlocked: true);
             var split = await BlockingProbe.CheckTlsAsync("discord.com", ip, TlsMode.RecordSplitAtSni, ct);
             if (split.Ok) return new(RouteMode.Dpi, s.RouteVoiceUdp, false, false, poisoned, "DPI bypass (direct connection)", doh);
             var strong = await BlockingProbe.CheckTlsAsync("discord.com", ip, TlsMode.RecordAndTcpSplit, ct);

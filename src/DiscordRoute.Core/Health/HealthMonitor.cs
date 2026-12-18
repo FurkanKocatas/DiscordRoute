@@ -23,6 +23,9 @@ public sealed record HealthSample(
     public double UdpLossPercent => UdpSent == 0 ? 0 : 100.0 * UdpLost / UdpSent;
 }
 
+/// <summary>One URL fetched through the engine: any HTTP answer means the TLS handshake got through.</summary>
+public sealed record HostCheck(string Host, bool Ok, double? Ms, string? Error);
+
 /// <summary>
 /// Probes the running engine exactly the way Discord's traffic flows through it (SOCKS5 with the
 /// session credentials), and reads byte counters from sing-box's Clash API.
@@ -72,6 +75,32 @@ public sealed class HealthMonitor(int socksPort, string user, string pass, int c
     readonly HttpClient _clash = new() { BaseAddress = new Uri($"http://127.0.0.1:{clashPort}"), Timeout = TimeSpan.FromSeconds(3) };
     ushort _dnsId = (ushort)Random.Shared.Next();
 
+    /// <summary>
+    /// What Discord needs before it can start: the API, and the updater, which runs first and loops on
+    /// "Update failed" while it is blocked. Both names share Cloudflare addresses, yet a DPI can let a
+    /// record split through for one and not the other (Superonline report, 2026-12-18), so each is
+    /// checked by name.
+    /// </summary>
+    public static readonly string[] StartupUrls = ["https://discord.com/api/v9/gateway", "https://updates.discord.com/"];
+
+    /// <summary>Fetches each URL through the engine, one after another; the status code does not matter.</summary>
+    public async Task<HostCheck[]> CheckHostsAsync(IReadOnlyList<string> urls, CancellationToken ct)
+    {
+        var results = new HostCheck[urls.Count];
+        for (int i = 0; i < urls.Count; i++)
+        {
+            var host = new Uri(urls[i]).Host;
+            var sw = Stopwatch.StartNew();
+            try
+            {
+                using var resp = await _viaEngine.GetAsync(urls[i], HttpCompletionOption.ResponseHeadersRead, ct);
+                results[i] = new(host, true, Math.Round(sw.Elapsed.TotalMilliseconds), null);
+            }
+            catch (Exception e) when (!ct.IsCancellationRequested) { results[i] = new(host, false, null, e.GetBaseException().Message); }
+        }
+        return results;
+    }
+
     public async Task<HealthSample> SampleAsync(Func<(double cpu, double mem)> engineUsage, int udpProbes, CancellationToken ct)
     {
         bool tcpOk = false; double? tcpMs = null; string? tcpErr = null;
@@ -92,7 +121,9 @@ public sealed class HealthMonitor(int socksPort, string user, string pass, int c
             var dst = new IPEndPoint(IPAddress.Parse("1.1.1.1"), 53);
             for (int i = 0; i < udpProbes; i++)
             {
-                var (ms, _) = await udp.ExchangeAsync(dst, Socks5Udp.DnsQuery("discord.com", _dnsId++), TimeSpan.FromSeconds(2), ct);
+                // A neutral name: ISPs that intercept port 53 may drop or stall queries for Discord's
+                // names, which would show up here as packet loss that Discord's traffic does not have.
+                var (ms, _) = await udp.ExchangeAsync(dst, Socks5Udp.DnsQuery("cloudflare.com", _dnsId++), TimeSpan.FromSeconds(2), ct);
                 if (ms is null) lost++; else rtts.Add(ms.Value);
             }
         }

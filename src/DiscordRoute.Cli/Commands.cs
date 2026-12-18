@@ -35,6 +35,10 @@ static class Commands
           update-check [--as-version x.y.z] [--feed <releases url>] [--download <dir>] [--asset name]
                                     The app's update check: latest release, and optionally its verified download
           network                   Print the network fingerprint the service compares on network changes
+          desync [host ...]         Try DiscordRoute's own ClientHello desync strategies against Discord hosts, directly
+          plan [--only kind] [--wg file.conf]
+                                    The service's per-name method choice (trial engine + relay, no driver), then the
+                                    engine with those routes; --only fragment|desync|spoof|tunnel limits the ladder
           help                      Show this text
         """;
 
@@ -57,6 +61,8 @@ static class Commands
                 "report" => await ReportAsync(cts.Token),
                 "update-check" => await UpdateCheckAsync(opts, cts.Token),
                 "network" => Network(),
+                "desync" => await DesyncAsync(args.Skip(1).Where(a => !a.StartsWith('-')).ToArray(), cts.Token),
+                "plan" => await PlanAsync(opts, cts.Token),
                 _ => Help(),
             };
         }
@@ -219,6 +225,8 @@ static class Commands
             CaptureUdp: !o.Has("--tcp-only"), FragmentAllTls: o.Has("--fragment-all"),
             ExtraCapturePaths: extra, StartProxiFyre: !engineOnly, Unelevated: unelevated), Console.WriteLine);
         await orch.StartAsync(ct);
+        foreach (var c in await orch.CheckStartupHostsAsync(ct))
+            Console.WriteLine($"Startup check: {c.Host} {(c.Ok ? $"OK ({c.Ms:F0} ms)" : $"FAIL ({c.Error})")}");
         if (int.TryParse(o.Value("--duration"), out var secs)) cts.CancelAfter(TimeSpan.FromSeconds(secs));
         Console.WriteLine("Running. Ctrl+C stops. Columns: TCP=HTTPS to discord.com via engine, UDP=DNS via SOCKS5 UDP, engines CPU/RAM\n");
         try
@@ -272,6 +280,58 @@ static class Commands
 
         foreach (var (name, ok) in checks) Console.WriteLine($"  [{(ok ? "PASS" : "FAIL")}] {name}");
         return checks.All(c => c.ok) ? 0 : 3;
+    }
+
+    // ---------- desync ----------
+    static async Task<int> DesyncAsync(string[] hosts, CancellationToken ct)
+    {
+        if (hosts.Length == 0) hosts = ["discord.com", "updates.discord.com"];
+        foreach (var host in hosts)
+        {
+            var ip = IPAddress.Parse((await BlockingProbe.ResolveDohAsync(host, ct)).Order().First());
+            Console.WriteLine($"{host} ({ip})");
+            var plain = await BlockingProbe.CheckTlsAsync(host, ip, TlsMode.Plain, ct);
+            Console.WriteLine($"  {"plain",-26} {(plain.Ok ? "OK  " : "FAIL")} {plain.Ms,6:F0} ms  {(plain.Ok ? "" : plain.Detail)}");
+            foreach (var s in Core.Desync.DesyncStrategy.Catalog)
+            {
+                var r = await BlockingProbe.CheckTlsAsync(host, ip, s, ct);
+                Console.WriteLine($"  {s.Name,-26} {(r.Ok ? "OK  " : "FAIL")} {r.Ms,6:F0} ms  {(r.Ok ? r.Detail : r.Detail)}");
+            }
+        }
+        return 0;
+    }
+
+    // ---------- plan ----------
+    static async Task<int> PlanAsync(Opts o, CancellationToken ct)
+    {
+        var bin = Path.Combine(EnginesDir, "bin");
+        await using var relay = new Core.Desync.DesyncRelay(Console.WriteLine);
+        relay.Start();
+        Core.WireGuard.WireGuardConfig? wg = null; string? wgIp = null;
+        if (o.Value("--wg") is { } wgPath)
+        {
+            wg = Core.WireGuard.WireGuardConfig.Parse(await File.ReadAllTextAsync(wgPath, ct));
+            wgIp = (await Dns.GetHostAddressesAsync(wg.Peers[0].EndpointHost, System.Net.Sockets.AddressFamily.InterNetwork, ct))[0].ToString();
+        }
+        var ladder = HostPlanner.Ladder(notBlocked: false, canSpoof: IsAdmin(), hasTunnel: wg is not null)
+            .Where(m => o.Value("--only") is not { } only || m.Kind.ToString().Equals(only, StringComparison.OrdinalIgnoreCase)).ToList();
+        Console.WriteLine($"Ladder: {string.Join(", ", ladder.Select(m => m.Name))}");
+        IReadOnlyList<HostChoice> choices;
+        await using (var trial = await TrialEngine.StartAsync(bin, RuntimeDir, ladder, "1.1.1.1", relay, wg, wgIp, Console.WriteLine, ct))
+            choices = await HostPlanner.ChooseAsync(DiscordHosts.Critical, ladder, trial.CheckAsync, Console.WriteLine, ct);
+        var (def, routes) = HostPlanner.Routes(choices);
+        Console.WriteLine($"Default: {def.Name}; routes: {(routes.Count == 0 ? "none" : string.Join("; ", routes.Select(r => $"{string.Join(", ", r.Domains)} -> {r.Method.Name}")))}");
+
+        // The engine as the service would run it, without ProxiFyre: every name fetched through its route.
+        await using var orch = new Orchestrator(new RunOptions(RouteMode.Dpi, bin, RuntimeDir, o.Value("--wg"),
+            StartProxiFyre: false, HostRoutes: routes, DefaultMethod: def, Relay: relay), Console.WriteLine);
+        await orch.StartAsync(ct);
+        foreach (var c in await orch.CheckCriticalHostsAsync(ct))
+            Console.WriteLine($"Engine check: {c.Host} {(c.Ok ? $"OK ({c.Ms:F0} ms)" : $"FAIL ({c.Error})")}");
+        Console.WriteLine($"Relay: {relay.Connections} connections, {relay.Failures} ended early");
+        foreach (var v in await VoiceProbe.CheckAsync(ct))
+            Console.WriteLine($"Voice check: {v.Region} {v.Ip} {(v.Ok ? $"OK ({v.Ms:F0} ms)" : $"FAIL ({v.Error})")}");
+        return 0;
     }
 
     // ---------- report ----------

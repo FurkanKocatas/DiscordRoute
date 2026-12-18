@@ -1,6 +1,7 @@
 using System.Net;
 using System.Runtime.Versioning;
 using System.Text.Json;
+using DiscordRoute.Core.Desync;
 using DiscordRoute.Core.Diagnostics;
 using DiscordRoute.Core.Discord;
 using DiscordRoute.Core.Engines;
@@ -23,7 +24,7 @@ public sealed class RouteController : IAsyncDisposable
     string[] _lastSeen = ["(none yet)"];
     RouteSettings _settings;
     CancellationTokenSource? _runCts;
-    Task? _runTask;
+    Task? _runTask, _previousRun;
     volatile RouteStatus _status = new(RouteState.Off, null, "Off", null, 0, false);
 
     public RouteController(string engineBinDir, string runtimeDir, string settingsPath, Action<string> log)
@@ -77,7 +78,14 @@ public sealed class RouteController : IAsyncDisposable
             if (_runTask is { IsCompleted: false }) return;
             _runCts = new CancellationTokenSource();
             var ct = _runCts.Token;
-            _runTask = Task.Run(() => RunLoopAsync(ct), ct);
+            // A stop may still be tearing the engines down (an "on" right after an "off", a settings
+            // change during a network-change restart): start only after it, never next to it.
+            var previous = _previousRun;
+            _runTask = Task.Run(async () =>
+            {
+                if (previous is not null) await previous.ContinueWith(_ => { }, TaskScheduler.Default);
+                await RunLoopAsync(ct);
+            }, ct);
         }
     }
 
@@ -88,10 +96,11 @@ public sealed class RouteController : IAsyncDisposable
         {
             if (persist) { _settings.Enabled = false; _settings.Save(_settingsPath); }
             t = _runTask; cts = _runCts; _runTask = null; _runCts = null;
+            if (t is not null) _previousRun = t;
         }
         if (cts is not null) await cts.CancelAsync();
         if (t is not null) { try { await t; } catch (OperationCanceledException) { } }
-        _status = new(RouteState.Off, null, "Off", null, 0, false);
+        lock (_gate) { if (_runTask is null) _status = new(RouteState.Off, null, "Off", null, 0, false); }
     }
 
     public async Task UpdateSettingsAsync(RouteSettings s)
@@ -100,7 +109,7 @@ public sealed class RouteController : IAsyncDisposable
         lock (_gate)
         {
             restart = _settings.Enabled && (s.Mode != _settings.Mode || s.RouteVoiceUdp != _settings.RouteVoiceUdp || s.WireGuardConfPath != _settings.WireGuardConfPath
-                || s.DnsFix != _settings.DnsFix || s.ForceBypassLadder != _settings.ForceBypassLadder
+                || s.DnsFix != _settings.DnsFix || s.ForceBypassLadder != _settings.ForceBypassLadder || s.ForceMethod != _settings.ForceMethod
                 || !s.ExtraAppPaths.SequenceEqual(_settings.ExtraAppPaths, StringComparer.OrdinalIgnoreCase));
             s.Enabled = _settings.Enabled;
             _settings = Clone(s); _settings.Save(_settingsPath);
@@ -176,60 +185,10 @@ public sealed class RouteController : IAsyncDisposable
 
             try
             {
-                // Bypass variants, lightest first. Only when the quick probes all failed is there more
-                // than one: then each forged-hello method is started and kept only if discord.com
-                // actually answers through it (Superonline/Vodafone style DPI needs a fake hello).
-                var variants = plan.NeedsLadder
-                    ? new (string Name, bool Strong, string? Spoof)[]
-                      {
-                          ("record split + forged hello (wrong-sequence)", true, "wrong-sequence"),
-                          ("record split + forged hello (wrong-md5)", false, "wrong-md5"),
-                          ("record split + forged hello (wrong-checksum)", false, "wrong-checksum"),
-                      }
-                    : [("standard", plan.StrongFragment, null)];
-
-                Orchestrator? orch = null;
-                foreach (var v in variants)
-                {
-                    var candidate = new Orchestrator(new RunOptions(
-                        mode, _engineBinDir, _runtimeDir, s.WireGuardConfPath, CaptureUdp: udp, ExtraCapturePaths: extra,
-                        FragmentAllTls: plan.FragmentAll, ProxiFyreAsService: true,
-                        StrongFragment: v.Strong, DnsListen: dnsListen,
-                        SpoofSni: v.Spoof is null ? null : "www.google.com", SpoofMethod: v.Spoof, DohServer: plan.DohServer), _log);
-                    try { await candidate.StartAsync(ct); }
-                    catch (Exception e) when (variants.Length > 1 && !ct.IsCancellationRequested)
-                    {
-                        // A variant that cannot even start (e.g. spoofing unsupported here) is skipped.
-                        _log($"Bypass could not start: {v.Name} ({e.GetBaseException().Message})");
-                        await candidate.DisposeAsync();
-                        continue;
-                    }
-                    catch { await candidate.DisposeAsync(); throw; }
-                    if (variants.Length == 1) { orch = candidate; break; }
-
-                    _status = new(RouteState.Starting, mode.ToString(), "Trying " + v.Name, null, 0, udp);
-                    var h = await candidate.ProbeOnceAsync(ct);
-                    if (h.TcpOk)
-                    {
-                        _log($"Bypass works: {v.Name} ({h.TcpMs:F0} ms)");
-                        orch = candidate;
-                        detail = "DPI bypass (direct connection)";
-                        break;
-                    }
-                    _log($"Bypass failed: {v.Name} ({h.TcpError ?? "no answer"})");
-                    await candidate.DisposeAsync();
-                }
-                if (orch is null)
-                {
-                    // Nothing got through: keep the first variant running and say so.
-                    var v = variants[0];
-                    orch = new Orchestrator(new RunOptions(
-                        mode, _engineBinDir, _runtimeDir, s.WireGuardConfPath, CaptureUdp: udp, ExtraCapturePaths: extra,
-                        FragmentAllTls: true, ProxiFyreAsService: true, StrongFragment: v.Strong, DnsListen: dnsListen,
-                        SpoofSni: v.Spoof is null ? null : "www.google.com", SpoofMethod: v.Spoof, DohServer: plan.DohServer), _log);
-                    await orch.StartAsync(ct);
-                }
-
+                // DiscordRoute's own desync relay lives as long as the engines; disposed after them.
+                await using var relay = new DesyncRelay(_log);
+                relay.Start();
+                (var orch, detail, udp) = await StartEnginesAsync(plan, mode, udp, s, extra, dnsListen, relay, ct);
                 await using var running = orch;
                 if (dnsFix)
                 {
@@ -243,8 +202,18 @@ public sealed class RouteController : IAsyncDisposable
 
                 using var watch = CancellationTokenSource.CreateLinkedTokenSource(ct);
                 _ = WatchInstallsAsync(installs, watch);
-                await running.MonitorAsync(sample => _status = new(RouteState.On, mode.ToString(), detail, sample, 0, udp), watch.Token)
-                    .ContinueWith(_ => { }, TaskScheduler.Default);
+                // "On" with every check failing looked healthy while Discord could not connect: after
+                // three failed checks in a row the state says so, until one succeeds again.
+                int failed = 0;
+                await running.MonitorAsync(sample =>
+                {
+                    failed = sample.TcpOk ? 0 : failed + 1;
+                    if (failed == UnreachableAfter) _log($"Discord unreachable through the engine ({UnreachableAfter} checks in a row): {sample.TcpError}");
+                    else if (failed == 0 && _status.State == RouteState.Degraded) _log("Discord reachable again.");
+                    _status = failed >= UnreachableAfter
+                        ? new(RouteState.Degraded, mode.ToString(), Unreachable, sample, 0, udp)
+                        : new(RouteState.On, mode.ToString(), detail, sample, 0, udp);
+                }, watch.Token).ContinueWith(_ => { }, TaskScheduler.Default);
                 if (ct.IsCancellationRequested) break;
                 _log("User profiles changed: restarting engines.");
             }
@@ -258,6 +227,134 @@ public sealed class RouteController : IAsyncDisposable
                 retry = TimeSpan.FromSeconds(Math.Min(60, retry.TotalSeconds * 2));
             }
         }
+    }
+
+    const int UnreachableAfter = 3;
+    const string Unreachable = "Discord is not reachable through the bypass right now";
+
+    /// <summary>
+    /// Starts the engines. In DPI mode each name Discord needs gets its own method first: a short-lived
+    /// engine without ProxiFyre tries the ladder (<see cref="HostPlanner.Ladder"/>) lightest first, because
+    /// a network can let one method through for one name and not another (Superonline: record split got
+    /// discord.com through, not updates.discord.com, and Discord never gets past "Update failed" without its
+    /// updater). The real engine then runs with those per-name routes and is checked on Discord's path.
+    /// Every engine that is not kept is disposed, whatever fails or is cancelled.
+    /// </summary>
+    async Task<(Orchestrator Orch, string Detail, bool Udp)> StartEnginesAsync(RoutePlanner.Plan plan, RouteMode mode, bool udp,
+        RouteSettings s, List<string> extra, string? dnsListen, DesyncRelay relay, CancellationToken ct)
+    {
+        bool voiceViaTunnel = false;
+        Orchestrator Create(BypassMethod? def, IReadOnlyList<HostRoute>? routes) => new(new RunOptions(
+            mode, _engineBinDir, _runtimeDir, s.WireGuardConfPath, CaptureUdp: udp || voiceViaTunnel, ExtraCapturePaths: extra,
+            FragmentAllTls: plan.FragmentAll, ProxiFyreAsService: true, StrongFragment: plan.StrongFragment, DnsListen: dnsListen,
+            DohServer: plan.DohServer, HostRoutes: routes, DefaultMethod: def, Relay: relay, UdpViaTunnel: voiceViaTunnel), _log);
+
+        if (mode != RouteMode.Dpi) return (await StartOrDisposeAsync(Create(null, null), ct), plan.Detail, udp);
+
+        _status = new(RouteState.Starting, mode.ToString(), FindingMethods, null, 0, udp);
+        var (wg, wgIp) = await TryLoadTunnelAsync(s, ct);
+        // Voice stays on the normal path in DPI mode; where the network drops its UDP, the tunnel carries it.
+        // Checked while the trial runs: it is UDP to other servers, so the two do not disturb each other.
+        var voiceTask = CheckVoiceAsync(plan.DohServer, ct);
+        var choices = await ChooseMethodsAsync(plan, relay, wg, wgIp, ct);
+        var voice = await voiceTask;
+        voiceViaTunnel = voice == false && !udp && wg is not null;
+        var (def, routes) = choices is null ? (plan.StrongFragment ? new BypassMethod(MethodKind.Fragment, true) : BypassMethod.RecordSplit, []) : HostPlanner.Routes(choices);
+        if (routes.Count > 0) _log("Routes: " + string.Join("; ", routes.Select(r => $"{string.Join(", ", r.Domains)} -> {r.Method.Name}")) + $"; rest of Discord -> {def.Name}");
+
+        var orch = await StartOrDisposeAsync(Create(def, routes), ct);
+        try
+        {
+            var checks = await orch.CheckCriticalHostsAsync(ct);
+            if (checks.Any(c => !c.Ok))
+            {
+                await Task.Delay(1500, ct);   // one more look: a single failure right after start is often a blip
+                var again = await orch.CheckCriticalHostsAsync(ct);
+                checks = checks.Zip(again, (a, b) => a.Ok ? a : b).ToArray();
+            }
+            _log("Engine check: " + string.Join(", ", checks.Select(c => c.Ok ? $"{c.Host} OK ({c.Ms:F0} ms)" : $"{c.Host} FAIL ({c.Error})")));
+            int ok = checks.Count(c => c.Ok);
+            string detail =
+                ok == 0 ? "DPI bypass may not work on this network; add a WireGuard profile"
+                : ok < checks.Length ? "Some Discord servers are still blocked on this network; add a WireGuard profile"
+                : routes.Any(r => r.Method.Kind == MethodKind.Tunnel) || def.Kind == MethodKind.Tunnel ? "DPI bypass, some Discord servers through WireGuard"
+                : routes.Count > 0 || def.Kind is MethodKind.Desync or MethodKind.Spoof ? "DPI bypass (direct connection, per-server methods)"
+                : plan.Detail;
+            if (voiceViaTunnel) detail += VoiceTunnelled;
+            else if (voice == false && !udp) detail += VoiceBlocked;
+            return (orch, detail, udp || voiceViaTunnel);
+        }
+        catch { await orch.DisposeAsync(); throw; }
+    }
+
+    const string FindingMethods = "Finding a method for each Discord server";
+    const string VoiceTunnelled = ". Voice through WireGuard";
+    const string VoiceBlocked = ". Voice may be blocked here; add a WireGuard profile";
+
+    /// <summary>True or false when Discord's voice region servers answered or not on the normal path; null when it cannot tell.</summary>
+    async Task<bool?> CheckVoiceAsync(string doh, CancellationToken ct)
+    {
+        try
+        {
+            var r = await VoiceProbe.CheckAsync(ct, dohServer: doh);
+            if (r.Count == 0) return null;
+            _log("Voice check (UDP 19302): " + string.Join(", ", r.Select(v => v.Ok ? $"{v.Region} OK ({v.Ms:F0} ms)" : $"{v.Region} no answer")));
+            return r.Any(v => v.Ok);
+        }
+        catch (Exception e) when (!ct.IsCancellationRequested)
+        {
+            _log("Voice check could not run: " + e.GetBaseException().Message);
+            return null;
+        }
+    }
+
+    /// <summary>The planner's per-name choices, or null when the trial engine cannot run (then the plain plan is used).</summary>
+    async Task<IReadOnlyList<HostChoice>?> ChooseMethodsAsync(RoutePlanner.Plan plan, DesyncRelay relay,
+        WireGuard.WireGuardConfig? wg, string? wgIp, CancellationToken ct)
+    {
+        foreach (var canSpoof in new[] { true, false })
+        {
+            var ladder = HostPlanner.Ladder(plan.NotBlocked, canSpoof, hasTunnel: wg is not null);
+            if (Settings.ForceMethod is { Length: > 0 } force)
+            {
+                ladder = ladder.Where(m => m.Kind.ToString().Equals(force, StringComparison.OrdinalIgnoreCase) || m.Desync == force).ToList();
+                _log($"Method trial limited by ForceMethod={force}: {string.Join(", ", ladder.Select(m => m.Name))}");
+                if (ladder.Count == 0) return null;
+            }
+            try
+            {
+                await using var trial = await TrialEngine.StartAsync(_engineBinDir, _runtimeDir, ladder, plan.DohServer, relay, wg, wgIp, _log, ct);
+                return await HostPlanner.ChooseAsync(DiscordHosts.Critical, ladder, trial.CheckAsync, _log, ct);
+            }
+            catch (Exception e) when (!ct.IsCancellationRequested)
+            {
+                // Forged hellos can be unsupported on a system; without them the rest of the ladder still runs.
+                _log($"Method trial could not run{(canSpoof ? " with forged hellos" : "")}: {e.GetBaseException().Message}");
+            }
+        }
+        return null;
+    }
+
+    /// <summary>The WireGuard profile for per-name tunnel routes, when one is set and readable.</summary>
+    async Task<(WireGuard.WireGuardConfig?, string?)> TryLoadTunnelAsync(RouteSettings s, CancellationToken ct)
+    {
+        if (string.IsNullOrEmpty(s.WireGuardConfPath) || !File.Exists(s.WireGuardConfPath)) return (null, null);
+        try
+        {
+            var wg = WireGuard.WireGuardConfig.Parse(await File.ReadAllTextAsync(s.WireGuardConfPath, ct));
+            return (wg, await Orchestrator.ResolveEndpointAsync(wg.Peers[0].EndpointHost, ct));
+        }
+        catch (Exception e) when (!ct.IsCancellationRequested)
+        {
+            _log("WireGuard profile not usable for tunnel routes: " + e.GetBaseException().Message);
+            return (null, null);
+        }
+    }
+
+    static async Task<Orchestrator> StartOrDisposeAsync(Orchestrator o, CancellationToken ct)
+    {
+        try { await o.StartAsync(ct); return o; }
+        catch { await o.DisposeAsync(); throw; }
     }
 
     /// <summary>

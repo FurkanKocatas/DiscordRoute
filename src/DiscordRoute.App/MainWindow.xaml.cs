@@ -73,7 +73,7 @@ public partial class MainWindow : Window
             return;
         }
         UninstallButton.Visibility = Visibility.Visible;
-        var resp = await PipeClient.SendAsync(new PipeRequest("status"));
+        var resp = _previewStatus is { } ps ? new PipeResponse(true, Status: ps) : await PipeClient.SendAsync(new PipeRequest("status"));
         _status = resp?.Status;
         ServiceInfo.Text = Loc.T("Settings.ServiceInfo",
             Loc.T(PipeClient.ServiceRunning() ? "Svc.Running" : "Svc.Stopped"),
@@ -89,11 +89,12 @@ public partial class MainWindow : Window
             case RouteState.Starting: Render("busy", "State.Starting", Loc.Detail(s.Detail)); break;
             case RouteState.WaitingForDiscord: Render("busy", "State.Waiting", Loc.T("Detail.WaitingDiscord")); break;
             case RouteState.Error: Render("error", "State.Retrying", Loc.Detail(s.Detail)); break;
+            case RouteState.Degraded: Render("error", "State.Degraded", Loc.Detail(s.Detail)); break;
             default: Render("off", "State.Off", Loc.T("Detail.ClickToRoute")); break;
         }
 
         var h = s.Last;
-        if (s.State == RouteState.On && h is not null)
+        if (s.State is RouteState.On or RouteState.Degraded && h is not null)
         {
             LatencyText.Text = h.PingMs is { } p ? $"{p:F0} ms" : h.TcpOk ? "-" : Loc.T("Stats.Fail");
             LossText.Text = $"{h.UdpLossPercent:F0} %";
@@ -142,7 +143,7 @@ public partial class MainWindow : Window
             }
             else
             {
-                var on = _status?.State is RouteState.On or RouteState.Starting or RouteState.WaitingForDiscord or RouteState.Error;
+                var on = _status?.State is RouteState.On or RouteState.Starting or RouteState.WaitingForDiscord or RouteState.Error or RouteState.Degraded;
                 await PipeClient.SendAsync(new PipeRequest(on ? "disable" : "enable"), timeoutMs: 3000);
             }
         }
@@ -270,6 +271,9 @@ public partial class MainWindow : Window
 
     /// <summary>Preview aid: show the banner for a pretend release.</summary>
     internal void ShowUpdateForPreview(Version v) => _updates.ShowForPreview(v);
+
+    RouteStatus? _previewStatus; // render-preview only: a service status to show instead of the real one
+    internal async void ShowStatusForPreview(RouteStatus? s) { _previewStatus = s; await RefreshAsync(); }
 
     void LaunchAtSignIn_Click(object sender, RoutedEventArgs e) => UserPrefs.LaunchAtSignIn = LaunchAtSignIn.IsChecked == true;
     void CloseToTray_Click(object sender, RoutedEventArgs e) => UserPrefs.CloseToTray = CloseToTray.IsChecked == true;

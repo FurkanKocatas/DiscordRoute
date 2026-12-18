@@ -20,6 +20,11 @@ public sealed class RouteSettings
     public string DnsFix { get; set; } = "auto";
     /// <summary>Testing aid (not in the UI): skip the quick probes and run the forged-hello ladder.</summary>
     public bool ForceBypassLadder { get; set; }
+    /// <summary>
+    /// Testing aid (not in the UI): the per-name trial tries only this kind of method (fragment, desync,
+    /// spoof, tunnel), or only one desync strategy by its name (e.g. split2-oob). Null: the whole ladder.
+    /// </summary>
+    public string? ForceMethod { get; set; }
     /// <summary>Extra folders or executables to route like Discord (e.g. Vesktop, a portable Discord).</summary>
     public List<string> ExtraAppPaths { get; set; } = [];
     /// <summary>Last state the user chose; with TurnOnAtStartup it is restored after a reboot.</summary>
@@ -38,7 +43,8 @@ public sealed class RouteSettings
     }
 }
 
-public enum RouteState { Off, Starting, On, WaitingForDiscord, Error }
+/// <summary>Sent as a number: new states go at the end. Degraded: on, but Discord's API has not answered through the engine for several checks.</summary>
+public enum RouteState { Off, Starting, On, WaitingForDiscord, Error, Degraded }
 
 public sealed record RouteStatus(
     RouteState State,

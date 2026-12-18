@@ -26,7 +26,11 @@ public sealed record RunOptions(
     string? DnsListen = null,     // serve Discord DNS on this loopback IP (NRPT fix)
     string? SpoofSni = null,      // Dpi mode: forged ClientHello first (tls_spoof)
     string? SpoofMethod = null,
-    string DohServer = "1.1.1.1");
+    string DohServer = "1.1.1.1",
+    IReadOnlyList<HostRoute>? HostRoutes = null,  // Dpi mode: per-name methods from the planner
+    BypassMethod? DefaultMethod = null,           // Dpi mode: method for the rest of Discord
+    Desync.DesyncRelay? Relay = null,             // needed when a method is a desync strategy
+    bool UdpViaTunnel = false);                   // Dpi mode: voice UDP through the WireGuard profile (needs CaptureUdp)
 
 /// <summary>Written while running so unelevated tools (verify, tray later) can find the session.</summary>
 public sealed record SessionState(
@@ -48,7 +52,8 @@ public sealed class Orchestrator : IAsyncDisposable
     HealthMonitor? _health;
     SessionState? _state;
     StreamWriter? _engineLog;
-    int _failStreak;
+    readonly object _logLock = new();
+    int _failStreak, _disposed;
     readonly SemaphoreSlim _wake = new(0); // released when an engine exits: restart without waiting for the next sample
 
     public Orchestrator(RunOptions o, Action<string> output) { _o = o; _out = output; }
@@ -59,7 +64,10 @@ public sealed class Orchestrator : IAsyncDisposable
     public async Task StartAsync(CancellationToken ct)
     {
         Directory.CreateDirectory(_o.RuntimeDir);
-        _engineLog = new StreamWriter(Path.Combine(_o.RuntimeDir, "engines.log"), append: true) { AutoFlush = true };
+        // Shared: the log can be read or zipped while routing runs, and a writer that was somehow not
+        // closed cannot block the next start ("being used by another process").
+        _engineLog = new StreamWriter(new FileStream(Path.Combine(_o.RuntimeDir, "engines.log"),
+            FileMode.Append, FileAccess.Write, FileShare.ReadWrite | FileShare.Delete)) { AutoFlush = true };
 
         var installs = DiscordLocator.FindInstalls().Where(i => !i.Uninstalled).ToList();
         // Every flavor's folder, SquirrelTemp and the installers are captured whether or not Discord is
@@ -72,7 +80,8 @@ public sealed class Orchestrator : IAsyncDisposable
         string user = "dr-" + Token(6), pass = Token(24), secret = Token(24);
 
         WireGuardConfig? wg = null; string? wgIp = null;
-        if (_o.Mode == RouteMode.WireGuard)
+        bool tunnelUsed = _o.UdpViaTunnel || (_o.HostRoutes ?? []).Any(h => h.Method.Kind == MethodKind.Tunnel) || _o.DefaultMethod?.Kind == MethodKind.Tunnel;
+        if (_o.Mode == RouteMode.WireGuard || tunnelUsed)
         {
             if (_o.WireGuardConfPath is null) throw new ArgumentException("--wg <file.conf> is required in wireguard mode");
             wg = WireGuardConfig.Parse(await File.ReadAllTextAsync(_o.WireGuardConfPath, ct));
@@ -87,7 +96,9 @@ public sealed class Orchestrator : IAsyncDisposable
         await File.WriteAllTextAsync(sbConfig, SingBoxConfig.Build(new SingBoxConfig.Options(
             _o.Mode, socksPort, user, pass, clashPort, secret, Path.Combine(_o.RuntimeDir, "sing-box.log"),
             wg, wgIp, _o.FragmentAllTls, StrongFragment: _o.StrongFragment, DnsListen: _o.DnsListen,
-            SpoofSni: _o.SpoofSni, SpoofMethod: _o.SpoofMethod, DohServer: _o.DohServer)), ct);
+            SpoofSni: _o.SpoofSni, SpoofMethod: _o.SpoofMethod, DohServer: _o.DohServer,
+            HostRoutes: _o.HostRoutes, DefaultMethod: _o.DefaultMethod, RelayPort: _o.Relay?.Port ?? 0, RelayPassword: _o.Relay?.Password,
+            UdpViaTunnel: _o.UdpViaTunnel)), ct);
 
         await CheckSingBoxConfigAsync(sbExe, sbConfig, ct);
         _singBox = new EngineProcess("sing-box", sbExe, ["run", "-c", sbConfig, "-D", _o.RuntimeDir], _o.RuntimeDir, _job, LogEngine);
@@ -127,6 +138,13 @@ public sealed class Orchestrator : IAsyncDisposable
 
     /// <summary>One health sample right after start: used to verify a bypass variant actually reaches Discord.</summary>
     public Task<HealthSample> ProbeOnceAsync(CancellationToken ct) => _health!.SampleAsync(EngineUsage, udpProbes: 1, ct);
+
+    /// <summary>Whether the hosts Discord needs to start answer through this engine.</summary>
+    public Task<HostCheck[]> CheckStartupHostsAsync(CancellationToken ct) => _health!.CheckHostsAsync(HealthMonitor.StartupUrls, ct);
+
+    /// <summary>Whether every name Discord needs answers through this engine (after a per-name plan).</summary>
+    public Task<HostCheck[]> CheckCriticalHostsAsync(CancellationToken ct) =>
+        _health!.CheckHostsAsync(DiscordHosts.Critical.Select(DiscordHosts.Url).ToList(), ct);
 
     /// <summary>Runs until cancelled: health samples, engine restart with backoff, tunnel re-handshake on repeated failure.</summary>
     public async Task MonitorAsync(Action<HealthSample> onSample, CancellationToken ct)
@@ -176,22 +194,37 @@ public sealed class Orchestrator : IAsyncDisposable
 
     public async ValueTask DisposeAsync()
     {
+        if (Interlocked.Exchange(ref _disposed, 1) == 1) return;
         // Capture off first so no Discord packet is redirected to a dead proxy, then the proxy.
-        _proxiFyre?.Dispose();
-        _singBox?.Dispose();
-        _health?.Dispose();
-        _job.Dispose();
+        // Every step runs even when an earlier one throws (ProxiFyreService refusing to stop, say):
+        // a skipped step would orphan sing-box or keep engines.log open, and every later start fails.
+        Step("ProxiFyre", () => _proxiFyre?.Dispose());
+        Step("sing-box", () => _singBox?.Dispose());
+        Step("health monitor", () => _health?.Dispose());
+        Step("job", () => _job.Dispose());
         try { File.Delete(StatePath); } catch { }
-        if (_engineLog is not null) await _engineLog.DisposeAsync();
+        StreamWriter? log;
+        lock (_logLock) { log = _engineLog; _engineLog = null; } // late engine output must not hit a closed writer
+        if (log is not null) { try { await log.DisposeAsync(); } catch (IOException) { } }
         _out("Stopped: ProxiFyre and sing-box terminated, session state removed.");
+    }
+
+    void Step(string what, Action stop)
+    {
+        try { stop(); }
+        catch (Exception e) { _out($"Stopping {what} failed: {e.GetBaseException().Message}"); }
     }
 
     void LogEngine(string name, string line)
     {
-        lock (_job) _engineLog?.WriteLine($"{DateTime.Now:HH:mm:ss.fff} [{name}] {line}");
+        lock (_logLock)
+        {
+            try { _engineLog?.WriteLine($"{DateTime.Now:HH:mm:ss.fff} [{name}] {line}"); }
+            catch (IOException) { } // disk full or similar: the engine keeps running without its log
+        }
     }
 
-    static async Task CheckSingBoxConfigAsync(string exe, string config, CancellationToken ct)
+    internal static async Task CheckSingBoxConfigAsync(string exe, string config, CancellationToken ct)
     {
         if (!File.Exists(exe)) throw new FileNotFoundException("sing-box not fetched", exe);
         var psi = new System.Diagnostics.ProcessStartInfo(exe) { RedirectStandardError = true, RedirectStandardOutput = true, UseShellExecute = false, CreateNoWindow = true };
@@ -202,14 +235,14 @@ public sealed class Orchestrator : IAsyncDisposable
         if (p.ExitCode != 0) throw new InvalidDataException("sing-box check failed: " + err.Trim());
     }
 
-    static async Task<string> ResolveEndpointAsync(string host, CancellationToken ct)
+    internal static async Task<string> ResolveEndpointAsync(string host, CancellationToken ct)
     {
         if (IPAddress.TryParse(host, out var ip)) return ip.ToString();
         var addrs = await Dns.GetHostAddressesAsync(host, AddressFamily.InterNetwork, ct);
         return addrs.FirstOrDefault()?.ToString() ?? throw new InvalidOperationException($"cannot resolve {host}");
     }
 
-    static async Task WaitForPortAsync(int port, TimeSpan timeout, CancellationToken ct)
+    internal static async Task WaitForPortAsync(int port, TimeSpan timeout, CancellationToken ct)
     {
         var until = DateTime.UtcNow + timeout;
         while (DateTime.UtcNow < until)
@@ -220,12 +253,12 @@ public sealed class Orchestrator : IAsyncDisposable
         throw new TimeoutException($"sing-box did not open 127.0.0.1:{port}");
     }
 
-    static int FreePort()
+    internal static int FreePort()
     {
         using var l = new TcpListener(IPAddress.Loopback, 0);
         l.Start();
         return ((IPEndPoint)l.LocalEndpoint).Port;
     }
 
-    static string Token(int bytes) => Convert.ToHexString(RandomNumberGenerator.GetBytes(bytes)).ToLowerInvariant()[..Math.Min(bytes * 2, 48)];
+    internal static string Token(int bytes) => Convert.ToHexString(RandomNumberGenerator.GetBytes(bytes)).ToLowerInvariant()[..Math.Min(bytes * 2, 48)];
 }

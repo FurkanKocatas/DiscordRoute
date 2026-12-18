@@ -2,6 +2,8 @@ using System.Windows;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using System.Windows.Threading;
+using DiscordRoute.Core.Health;
+using DiscordRoute.Core.Runtime;
 
 namespace DiscordRoute.App;
 
@@ -22,7 +24,16 @@ static class Preview
             {
                 case 0:
                     Save(w, Path.Combine(dir, "main.png"));
+                    // On, but the API check has failed three times in a row (direct ping still answers).
+                    w.ShowStatusForPreview(new RouteStatus(RouteState.Degraded, "Dpi", "Discord is not reachable through the bypass right now",
+                        new HealthSample(DateTimeOffset.Now, false, null, "reset", 5, 0, 24, 0, 0, 3, 0.1, 61, PingMs: 24), 6, false));
+                    step = 10;
+                    break;
+                case 11:
+                    Save(w, Path.Combine(dir, "main-degraded.png"));
+                    w.ShowStatusForPreview(null);
                     w.ShowUpdateForPreview(new Version(9, 9, 9));
+                    step = 1;
                     break;
                 case 1:
                     Save(w, Path.Combine(dir, "main-update.png"));

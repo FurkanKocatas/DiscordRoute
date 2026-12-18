@@ -33,6 +33,8 @@ flowchart LR
   P -->|not Discord: re-injected as is| N[(Physical NIC)]
   P -->|Discord: SOCKS5 CONNECT / UDP ASSOCIATE| B[sing-box<br/>127.0.0.1 SOCKS, random creds]
   B -->|DPI mode: direct, TLS record split| N
+  B -->|names that need it: SOCKS5| Y[Desync relay<br/>inside the service]
+  Y -->|ClientHello cut, out of order, junk byte| N
   B -->|Tunnel mode: WireGuard userspace| N
   S[DiscordRoute.exe --service<br/>LocalSystem] -->|SCM: ProxiFyreService| P
   S -->|job object| B
@@ -48,6 +50,7 @@ flowchart LR
 | `DiscordRoute.App` (`DiscordRoute.exe`) | One self-contained executable with three roles: WPF window + tray (default), Windows service (`--service`), elevated installer (`install` / `uninstall`) | WinForms `NotifyIcon` from the Windows Desktop runtime; only extra package: Microsoft's `System.ServiceProcess.ServiceController` |
 | ProxiFyre 2.10.0 | Per-process capture into SOCKS5 | Official binary, separate process |
 | sing-box 1.14.9 | SOCKS5 inbound, routing, TLS fragmentation, WireGuard | Official binary, separate process |
+| Desync relay (`DiscordRoute.Core/Desync`) | DiscordRoute's own ClientHello cutting: extra TLS records, TCP segments, one segment sent with TTL 1 so it arrives out of order, a junk byte sent as urgent data that the server drops | Loopback SOCKS5 server in the service process (which ProxiFyre never captures); ordinary sockets, no driver; sing-box sends it only the names whose method is one of its strategies |
 | Windows Packet Filter 3.6.2.1 | NDIS filter driver used by ProxiFyre | Official signed MSI, installed once |
 
 ## 3. Data path
@@ -62,8 +65,11 @@ flowchart LR
 4. Matching TCP flows are terminated by ProxiFyre's local redirector and sent as SOCKS5 CONNECT
    (destination IP) to sing-box; UDP goes through one SOCKS5 UDP ASSOCIATE per local port.
 5. sing-box sniffs the TLS SNI, then:
-   - **DPI mode:** dials directly; for Discord suffixes it re-frames the ClientHello as two TLS
-     records (`tls_record_fragment`). Everything else from Discord goes direct unchanged.
+   - **DPI mode:** each name Discord needs can have its own method (see the per-name plan below):
+     an exact-name rule sends it unchanged, with a TLS record split (`tls_record_fragment`, optionally
+     `tls_fragment`), after a forged hello (`tls_spoof`), to the desync relay (socks outbound, the
+     login names the strategy, TCP only) or into the WireGuard endpoint. The rest of Discord's
+     suffixes gets discord.com's method. Everything else from Discord goes direct unchanged.
    - **Tunnel mode:** sends everything through the WireGuard endpoint. There is no direct rule, so
      a dead tunnel means failed connections, never a leak.
 6. LAN destinations stay direct (`bypassLan`), so Discord RPC, the overlay and LAN streaming are unaffected.
@@ -86,10 +92,37 @@ Automatic mode in detail (each start of routing):
 2. Quick probes from the service (no engine): plain TLS, TLS record split, record split sent as
    separate TCP segments. The first that completes a handshake with discord.com wins.
 3. If none does and a WireGuard profile is set: tunnel mode.
-4. Otherwise the forged-hello ladder: sing-box is started with `tls_spoof` (a fake ClientHello for
-   `www.google.com` sent first) using `wrong-sequence`, then `wrong-md5`, then `wrong-checksum`;
-   each is kept only if an HTTPS request to discord.com succeeds through the engine.
-   These need administrator rights, which the LocalSystem service has.
+4. Otherwise DPI mode, and the per-name plan below tries the heavier methods. The forged hellos are
+   sing-box's `tls_spoof` (a fake ClientHello for `www.google.com` sent first) with `wrong-sequence`,
+   `wrong-md5` or `wrong-checksum`; they need administrator rights, which the LocalSystem service has.
+   (The macOS daemon still uses the earlier whole-engine ladder.)
+5. **Per-name plan** (DPI mode). Names differ even on one network: on Superonline (report of
+   2026-12-18) a record split got discord.com through and not updates.discord.com, which shares its
+   Cloudflare addresses, and Discord then loops on "Update failed". So each critical name
+   (`discord.com`, `gateway.discord.gg`, `cdn.discordapp.com`, `updates.discord.com`,
+   `dl.discordapp.net`) gets its own method from this ladder, lightest first:
+   unchanged (only when plain TLS passed), record split, record + TCP split, the relay's strategies
+   (`DesyncStrategy.Catalog`), the three forged hellos, and the tunnel when a WireGuard profile is set.
+   A trial sing-box (`TrialEngine`: one SOCKS inbound per method, no ProxiFyre, Discord untouched)
+   fetches each name through each method until one answers; the next name starts with the previous
+   name's winner, since every failed try is one more blocked hello the network may punish.
+6. The real engine runs with those routes and every critical name is fetched through it once more.
+   If some still fail, the status says some servers are still blocked and asks for a WireGuard profile.
+7. **Voice check:** latency.discord.media/rtc lists Discord's voice region servers, which answer the
+   voice IP discovery packet on UDP 19302 (the packet a voice-filtering DPI would match). If none of
+   the first two regions answers and voice UDP is not captured, voice goes through the WireGuard
+   profile when one is set (UDP captured, one `network: udp` rule to the endpoint); otherwise the
+   status says voice may be blocked. The answer carries the sender's public address; it is not read.
+
+The relay's strategies mirror what Turkish users run with other tools, re-done with ordinary
+sockets: zapret2's per-ISP `multidisorder:pos=2:seqovl=1` (Türk Telekom, Superonline, Kablonet,
+Turkcell and Vodafone mobile), zapret's `pos=1,midsld` Discord profiles and ByeDPI's
+`--split 1 --disorder 3+s --tlsrec 1+s`. Out of order comes from sending one segment with TTL 1
+(the first router drops it, TCP resends it about 300 ms later with the normal TTL); the junk byte
+is urgent data, which the server's TCP takes out of the stream and a reassembling DPI keeps. What
+needs raw packets (fake hellos with a low TTL, sequence overlap) is left to sing-box's forged hello
+and to the tunnel. Kablonet (2026-12-19): record split at SNI+1 and the junk-byte strategies pass,
+out of order alone is reset (that DPI reassembles reordered segments).
 
 ## 4. DNS
 
@@ -122,7 +155,11 @@ per-process capture cannot fix DNS. sing-box has no "dial the sniffed name" opti
 - Engines run as child processes in a **kill-on-close job object**: if the supervisor dies, Windows
   kills them, so no orphan keeps capturing.
 - Start order: sing-box (`sing-box check` first, wait for the SOCKS port), then ProxiFyre.
-  Stop order: ProxiFyre, then sing-box.
+  Stop order: ProxiFyre, then sing-box. Every stop step runs even when an earlier one throws, and
+  `engines.log` is opened shared. A Superonline user saw every start fail with "engines.log is being
+  used by another process" (2026-12-18); a stop step that throws (ProxiFyreService refusing to stop)
+  could leave the log open, and an "on" during a stop could start a second set of engines. Now a start
+  that follows a stop waits until that stop has finished.
 - Health sample every 5 s, through the same SOCKS path Discord uses:
   - **Ping (shown in the app):** one network round trip on Discord's route. DPI mode: median TCP
     handshake to Discord's edge (the DPI only reacts to the TLS hello, so the handshake is
@@ -132,7 +169,11 @@ per-process capture cannot fix DNS. sing-box has no "dial the sniffed name" opti
   - **API check (health only, tooltip):** HTTPS GET `discord.com/api/v9/gateway` through the
     engine. About 3 round trips plus Discord's server time: 170 to 300 ms. An earlier version
     showed this as "latency", which looked like overhead but was not.
-  - **Packet loss and UDP RTT:** DNS queries to 1.1.1.1 through SOCKS5 UDP ASSOCIATE.
+  - **Packet loss and UDP RTT:** DNS queries for `cloudflare.com` to 1.1.1.1 through SOCKS5 UDP
+    ASSOCIATE. A neutral name: ISPs that intercept port 53 can stall queries for Discord's names,
+    which showed up as 40 % loss that Discord's own traffic did not have.
+  - **Unreachable:** after 3 failed API checks in a row the status turns from On to Degraded
+    ("Connection problem") until a check succeeds again.
   - **Throughput and connections:** sing-box Clash API `/connections`.
   - **Resources:** CPU and private memory of each engine and of the service.
 - Recovery:

@@ -43,6 +43,8 @@ public sealed class Loc : INotifyPropertyChanged
         {
             (". Discord is not installed yet: its installer is routed too", ". Discord henüz kurulu değil: kurulum programı da yönlendiriliyor"),
             (". Discord DNS fixed", ". Discord DNS düzeltmesi açık"),
+            (". Voice through WireGuard", ". Ses WireGuard üzerinden"),
+            (". Voice may be blocked here; add a WireGuard profile", ". Ses bu ağda engelli olabilir; bir WireGuard profili ekleyin"),
         };
         var suffix = "";
         foreach (var (sufEn, sufTr) in suffixes)
@@ -53,6 +55,8 @@ public sealed class Loc : INotifyPropertyChanged
         }
         if (english.StartsWith("Internal error: ", StringComparison.Ordinal))
             return "İç hata: " + english["Internal error: ".Length..] + suffix;
+        if (english.StartsWith("Trying ", StringComparison.Ordinal))
+            return "Deneniyor: " + english["Trying ".Length..] + suffix;
         return (Details.TryGetValue(english, out var tr) ? tr : english) + suffix;
     }
 
@@ -72,6 +76,12 @@ public sealed class Loc : INotifyPropertyChanged
         ["DPI bypass may not work on this network; add a WireGuard profile"] = "DPI bypass bu ağda çalışmayabilir; bir WireGuard profili ekleyin",
         ["Waiting for Discord to be installed"] = "Discord'un kurulması bekleniyor",
         ["Network changed: checking again"] = "Ağ değişti: yeniden kontrol ediliyor",
+        ["DPI bypass (direct connection, forged hello)"] = "DPI bypass (doğrudan bağlantı, sahte ClientHello)",
+        ["Some Discord servers are still blocked on this network; add a WireGuard profile"] = "Bu ağda bazı Discord sunucuları hâlâ engelli; bir WireGuard profili ekleyin",
+        ["Discord is not reachable through the bypass right now"] = "Discord'a şu an bypass üzerinden ulaşılamıyor",
+        ["Finding a method for each Discord server"] = "Her Discord sunucusu için yöntem aranıyor",
+        ["DPI bypass (direct connection, per-server methods)"] = "DPI bypass (doğrudan bağlantı, sunucuya göre yöntem)",
+        ["DPI bypass, some Discord servers through WireGuard"] = "DPI bypass, bazı Discord sunucuları WireGuard üzerinden",
     };
 
     static readonly Dictionary<string, string> En = new()
@@ -81,6 +91,7 @@ public sealed class Loc : INotifyPropertyChanged
         ["State.Starting"] = "Starting",
         ["State.Waiting"] = "Waiting",
         ["State.Retrying"] = "Retrying",
+        ["State.Degraded"] = "Connection problem",
         ["State.Unavailable"] = "Unavailable",
         ["State.Working"] = "Working",
         ["State.SettingUp"] = "Setting up",
@@ -170,6 +181,7 @@ public sealed class Loc : INotifyPropertyChanged
         ["State.Starting"] = "Başlatılıyor",
         ["State.Waiting"] = "Bekleniyor",
         ["State.Retrying"] = "Yeniden deneniyor",
+        ["State.Degraded"] = "Bağlantı sorunu",
         ["State.Unavailable"] = "Yanıt yok",
         ["State.Working"] = "İşleniyor",
         ["State.SettingUp"] = "Kuruluyor",

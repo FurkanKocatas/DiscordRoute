@@ -244,7 +244,11 @@ capture itself is down.
   install can download through the bypass. `ExtraAppPaths` adds folders or executables (Vesktop,
   a portable Discord).
 - IPC: named pipe `\\.\pipe\DiscordRoute`, JSON messages. ACL: SYSTEM and Administrators full,
-  interactive users may read status and request start, stop and mode change.
+  interactive users may read status and request start, stop and mode change. One request line and
+  one answer per connection (`PipeServer`): up to 16 instances, a client gets 10 s to send its line,
+  status is answered from memory (the Discord process count is refreshed in the background, one
+  count at a time, at most every 5 s), and a run of identical pipe errors is logged once. The UI
+  polls every 1.5 s while visible and every 5 s from the tray, one request at a time.
 - Secrets (WARP private key, generated configs) live in `%ProgramData%\DiscordRoute` with an ACL
   for SYSTEM and Administrators; the WARP key is additionally DPAPI-protected (machine scope).
 

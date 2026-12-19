@@ -13,7 +13,9 @@ public partial class MainWindow : Window
 {
     readonly Tray _tray = new();
     readonly UpdateService _updates = new();
-    readonly DispatcherTimer _timer = new() { Interval = TimeSpan.FromMilliseconds(1500) };
+    static readonly TimeSpan VisiblePoll = TimeSpan.FromMilliseconds(1500), HiddenPoll = TimeSpan.FromSeconds(5);
+    readonly DispatcherTimer _timer = new() { Interval = VisiblePoll };
+    bool _refreshing, _refreshAgain;
     RouteStatus? _status;
     RouteSettings? _settings;
     bool _busy, _exiting, _loadingSettings;
@@ -31,6 +33,8 @@ public partial class MainWindow : Window
         _tray.UpdateRequested += () => { ShowFromTray(); Update_Click(this, new RoutedEventArgs()); };
         _timer.Tick += async (_, _) => await RefreshAsync();
         _timer.Start();
+        // Hidden in the tray only the icon shows the state: a slower poll is enough.
+        IsVisibleChanged += (_, _) => _timer.Interval = IsVisible ? VisiblePoll : HiddenPoll;
 
         // Language dropdown reflects the saved choice; switching re-renders everything at once.
         _loadingSettings = true;
@@ -60,7 +64,24 @@ public partial class MainWindow : Window
 
     // ---------------- state ----------------
 
+    /// <summary>
+    /// One refresh at a time. The timer used to start a new status request every 1.5 s even while the
+    /// previous one was still waiting (up to 5 s), so a slow service collected several open pipe
+    /// connections from one window. A refresh asked for meanwhile runs once the current one ends.
+    /// </summary>
     async Task RefreshAsync()
+    {
+        if (_refreshing) { _refreshAgain = true; return; }
+        _refreshing = true;
+        try
+        {
+            do { _refreshAgain = false; await RefreshOnceAsync(); }
+            while (_refreshAgain);
+        }
+        finally { _refreshing = false; }
+    }
+
+    async Task RefreshOnceAsync()
     {
         if (_forced is { } f) { Render(f.Visual, f.StateKey, f.Detail); return; }
 

@@ -36,19 +36,38 @@ public sealed class RouteController : IAsyncDisposable
         _network.Changed += (from, to) => _ = RestartAsync($"Network changed from [{(from.Length > 0 ? from : "none")}] to [{to}]: checking again.");
     }
 
-    int _discordCount; DateTime _discordCountAt;
-    /// <summary>Current status; the Discord process count is refreshed at most every 5 s (it enumerates processes).</summary>
+    volatile int _discordCount;
+    long _discordCountAt;   // UTC ticks of the last count
+    int _counting;          // 1 while a count runs
+    /// <summary>
+    /// Current status, answered from memory. The Discord process count needs a walk over every process,
+    /// which got slow while a game ran, and each status request used to run it inline (several at once
+    /// when requests overlapped): the UI's requests then held every pipe instance ("All pipe instances
+    /// are busy"). Now one background count runs at most every 5 s and requests get the last result.
+    /// </summary>
     public RouteStatus Status
     {
         get
         {
-            if (DateTime.UtcNow - _discordCountAt > TimeSpan.FromSeconds(5))
-            {
-                _discordCount = DiscordLocator.FindProcesses(DiscordLocator.FindInstalls()).Count;
-                _discordCountAt = DateTime.UtcNow;
-            }
+            RefreshDiscordCount();
             return _status with { DiscordProcesses = _discordCount };
         }
+    }
+
+    void RefreshDiscordCount()
+    {
+        if (DateTime.UtcNow.Ticks - Interlocked.Read(ref _discordCountAt) < TimeSpan.TicksPerSecond * 5) return;
+        if (Interlocked.CompareExchange(ref _counting, 1, 0) != 0) return;
+        _ = Task.Run(() =>
+        {
+            try { _discordCount = DiscordLocator.FindProcesses(DiscordLocator.FindInstalls()).Count; }
+            catch (Exception e) { _log("Counting Discord processes failed: " + e.GetBaseException().Message); }
+            finally
+            {
+                Interlocked.Exchange(ref _discordCountAt, DateTime.UtcNow.Ticks);
+                Volatile.Write(ref _counting, 0);
+            }
+        });
     }
     public RouteSettings Settings { get { lock (_gate) return Clone(_settings); } }
 
@@ -63,6 +82,7 @@ public sealed class RouteController : IAsyncDisposable
     /// <summary>Called once when the service starts.</summary>
     public void OnServiceStart()
     {
+        RefreshDiscordCount();   // ready before the UI's first status request
         _network.Start();
         _log($"Network: {(_network.Last.Length > 0 ? _network.Last : "none yet")}");
         TryRemoveDnsFix(); // rules left by a crash or power loss: start from a clean resolver

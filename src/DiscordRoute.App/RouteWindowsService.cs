@@ -2,8 +2,6 @@ using System.IO.Pipes;
 using System.Security.AccessControl;
 using System.Security.Principal;
 using System.ServiceProcess;
-using System.Text;
-using System.Text.Json;
 using DiscordRoute.Core.Runtime;
 
 namespace DiscordRoute.App;
@@ -48,7 +46,7 @@ sealed class RouteWindowsService : ServiceBase
         Log("Service stopped.");
     }
 
-    async Task PipeLoopAsync(CancellationToken ct)
+    Task PipeLoopAsync(CancellationToken ct)
     {
         // SYSTEM and Administrators: full. Signed-in users: read/write (status and on/off/settings commands).
         var sec = new PipeSecurity();
@@ -56,48 +54,26 @@ sealed class RouteWindowsService : ServiceBase
         sec.AddAccessRule(new PipeAccessRule(new SecurityIdentifier(WellKnownSidType.BuiltinAdministratorsSid, null), PipeAccessRights.FullControl, AccessControlType.Allow));
         sec.AddAccessRule(new PipeAccessRule(new SecurityIdentifier(WellKnownSidType.InteractiveSid, null), PipeAccessRights.ReadWrite, AccessControlType.Allow));
 
-        while (!ct.IsCancellationRequested)
-        {
-            NamedPipeServerStream? pipe = null;
-            try
-            {
-                pipe = NamedPipeServerStreamAcl.Create(AppPaths.PipeName, PipeDirection.InOut, 4,
-                    PipeTransmissionMode.Byte, PipeOptions.Asynchronous, 4096, 4096, sec);
-                await pipe.WaitForConnectionAsync(ct);
-                var conn = pipe; pipe = null;
-                _ = Task.Run(() => HandleAsync(conn, ct), ct);
-            }
-            catch (OperationCanceledException) { break; }
-            catch (Exception e) { Log("Pipe error: " + e.Message); await Task.Delay(500, ct).ContinueWith(_ => { }); }
-            finally { pipe?.Dispose(); }
-        }
+        var server = new PipeServer(
+            () => NamedPipeServerStreamAcl.Create(AppPaths.PipeName, PipeDirection.InOut, PipeServer.MaxInstances,
+                PipeTransmissionMode.Byte, PipeOptions.Asynchronous, 4096, 4096, sec),
+            HandleAsync, Log);
+        return server.RunAsync(ct);
     }
 
-    async Task HandleAsync(NamedPipeServerStream pipe, CancellationToken ct)
+    async Task<PipeResponse> HandleAsync(PipeRequest req, CancellationToken ct)
     {
-        await using var _ = pipe;
-        try
+        switch (req.Cmd)
         {
-            using var reader = new StreamReader(pipe, Encoding.UTF8, leaveOpen: true);
-            await using var writer = new StreamWriter(pipe, new UTF8Encoding(false), leaveOpen: true) { AutoFlush = true };
-            var line = await reader.ReadLineAsync(ct);
-            if (line is null) return;
-            var req = JsonSerializer.Deserialize<PipeRequest>(line)!;
-            PipeResponse resp;
-            switch (req.Cmd)
-            {
-                case "status": resp = new(true, Status: _controller!.Status); break;
-                case "enable": _controller!.Enable(); Log("Turned on by user."); resp = new(true, Status: _controller.Status); break;
-                case "disable": await _controller!.DisableAsync(); Log("Turned off by user."); resp = new(true, Status: _controller.Status); break;
-                case "getSettings": resp = new(true, Settings: _controller!.Settings); break;
-                case "diag": resp = new(true, Error: _controller!.Diagnostics()); break;
-                case "setSettings" when req.Settings is not null:
-                    await _controller!.UpdateSettingsAsync(req.Settings); resp = new(true, Settings: _controller.Settings); break;
-                default: resp = new(false, "unknown command"); break;
-            }
-            await writer.WriteLineAsync(JsonSerializer.Serialize(resp));
+            case "status": return new(true, Status: _controller!.Status);
+            case "enable": _controller!.Enable(); Log("Turned on by user."); return new(true, Status: _controller.Status);
+            case "disable": await _controller!.DisableAsync(); Log("Turned off by user."); return new(true, Status: _controller.Status);
+            case "getSettings": return new(true, Settings: _controller!.Settings);
+            case "diag": return new(true, Error: _controller!.Diagnostics());
+            case "setSettings" when req.Settings is not null:
+                await _controller!.UpdateSettingsAsync(req.Settings); return new(true, Settings: _controller.Settings);
+            default: return new(false, "unknown command");
         }
-        catch (Exception e) when (e is IOException or OperationCanceledException or JsonException) { }
     }
 
     void Log(string msg)

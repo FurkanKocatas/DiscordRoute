@@ -79,10 +79,16 @@ public static class DiscordLocator
         return list;
     }
 
+    /// <summary>
+    /// QueryFullProcessImageName first: it reads one string with PROCESS_QUERY_LIMITED_INFORMATION.
+    /// MainModule walks the target's module list, which is slow with a game running and throws for
+    /// protected (anti-cheat) processes; it is only the fallback.
+    /// </summary>
     static string? TryGetPath(Process p)
     {
+        if (OperatingSystem.IsWindows() && NativeImagePath(p.Id) is { } path) return path;
         try { return p.MainModule?.FileName; }
-        catch { return NativeImagePath(p.Id); }
+        catch { return null; }
     }
 
     // QueryFullProcessImageName works with PROCESS_QUERY_LIMITED_INFORMATION, which an unelevated

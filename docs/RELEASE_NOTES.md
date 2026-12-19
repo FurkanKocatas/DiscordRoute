@@ -1,3 +1,8 @@
+## Yenilikler (0.3.5)
+
+- **Oyun sırasında log kirliliği giderildi (Windows):** tam ekran bir oyun açıkken uygulama ile arka plan servisi arasındaki bağlantı tıkanabiliyor ve `service.log` dosyasına birkaç saniyede bir "All pipe instances are busy" satırı yazılıyordu. Servis artık durum bilgisini anında veriyor, uygulama aynı anda tek istek gönderiyor ve tray'deyken daha seyrek soruyor; aynı hata tekrar ederse log'a yalnızca bir kez yazılıyor. Discord bağlantısı bu sorundan etkilenmiyordu.
+- 0.3.0 veya sonrasını kullanıyorsanız bu sürüm uygulamanın içinden önerilir.
+
 ## Yenilikler (0.3.4)
 
 - **Güncelleme kontrolü 6 saatte bir:** uygulama yeni sürüm olup olmadığına artık günde bir kez yerine 6 saatte bir bakar (Windows ve macOS), böylece yeni sürümler daha çabuk görünür. **Ayarlar → Şimdi kontrol et** her zaman çalışır; kontrol **Ayarlar** bölümünden kapatılabilir.
@@ -49,6 +54,11 @@ Uygulamanın Dock simgesi yoktur; menü çubuğundan çalışır. Kapatmak yönl
 
 **Ayarlar → TANILAMA → Ağ testi → Başlat**, ardından **Raporu kopyala** ve raporu gönderin.
 Yalnızca Discord yönlendirilir; diğer uygulamalar ve oyunlar normal bağlantınızı kullanır.
+
+## What's new in 0.3.5
+
+- **No more log spam during games (Windows):** with a fullscreen game running, the connection between the app and the background service could clog, and `service.log` got an "All pipe instances are busy" line every few seconds. The service now answers status requests right away, the app sends one request at a time and asks less often from the tray, and a repeating error is logged once. Discord's connection was not affected.
+- On 0.3.0 or later this version is offered inside the app.
 
 ## What's new in 0.3.4
 

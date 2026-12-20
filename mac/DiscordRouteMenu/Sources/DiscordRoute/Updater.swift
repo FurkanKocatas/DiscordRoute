@@ -115,7 +115,7 @@ final class Updater: ObservableObject {
 
     /// Downloads, verifies and installs the new version, then relaunches (see the type's summary).
     func install() async {
-        guard let version = latest, !busy else { return }
+        guard var version = latest, !busy else { return }
         let target = Bundle.main.bundleURL
         guard ReleaseFeed.canReplace(target) else {
             updateLog.notice("cannot replace \(target.path, privacy: .public): opening the release page")
@@ -124,6 +124,15 @@ final class Updater: ObservableObject {
             return
         }
         phase = .downloading
+        // The release the last check saw may have been followed by another one since: ask once more and
+        // take the newest (if GitHub does not answer, the release already known is still a valid update).
+        if let newest = try? await ReleaseFeed.latestVersion(), ReleaseFeed.isNewer(newest, than: version) {
+            updateLog.info("newer release since the last check: \(newest, privacy: .public)")
+            version = newest
+            latest = newest
+            UserDefaults.standard.set(newest, forKey: Keys.seen)
+            UserDefaults.standard.set(Date(), forKey: Keys.last)
+        }
         var stage: URL?
         do {
             let tag = "v" + version

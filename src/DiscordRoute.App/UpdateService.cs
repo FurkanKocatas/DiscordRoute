@@ -105,6 +105,21 @@ sealed class UpdateService
         NoteKey = null;
         Progress = 0;
         Set(Phase.Downloading);
+
+        // The release the last check saw may have been followed by another one since (2026-12-20: a click
+        // installed 0.3.4 while 0.3.5 was out, and the banner came straight back). Ask once more and take
+        // the newest; if GitHub does not answer, the release already known is still a valid update.
+        try
+        {
+            using var checker = NewChecker();
+            using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+            var latest = await checker.LatestAsync(cts.Token);
+            UserPrefs.LastUpdateCheck = DateTime.UtcNow;
+            UserPrefs.LatestSeen = latest.Tag;
+            if (latest.Version > u.Version) { Available = u = latest; Changed?.Invoke(); }
+        }
+        catch (Exception e) when (IsExpected(e)) { }
+
         var file = Path.Combine(UpdatesDir, $"DiscordRoute-{u.Version.ToString(3)}.exe");
         try
         {

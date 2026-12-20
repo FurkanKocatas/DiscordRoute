@@ -1,3 +1,8 @@
+## Yenilikler (0.3.6)
+
+- **Güncelle her zaman en yeni sürümü kurar (Windows ve macOS):** **Güncelle** düğmesi, son kontrolden sonra daha yeni bir sürüm çıktıysa eskisini kuruyordu ve uyarı yeniden çıkıyordu. Artık düğmeye basınca en yeni sürüm bir kez daha sorulup o kuruluyor.
+- 0.3.0 veya sonrasını kullanıyorsanız bu sürüm uygulamanın içinden önerilir.
+
 ## Yenilikler (0.3.5)
 
 - **Oyun sırasında log kirliliği giderildi (Windows):** tam ekran bir oyun açıkken uygulama ile arka plan servisi arasındaki bağlantı tıkanabiliyor ve `service.log` dosyasına birkaç saniyede bir "All pipe instances are busy" satırı yazılıyordu. Servis artık durum bilgisini anında veriyor, uygulama aynı anda tek istek gönderiyor ve tray'deyken daha seyrek soruyor; aynı hata tekrar ederse log'a yalnızca bir kez yazılıyor. Discord bağlantısı bu sorundan etkilenmiyordu.
@@ -54,6 +59,11 @@ Uygulamanın Dock simgesi yoktur; menü çubuğundan çalışır. Kapatmak yönl
 
 **Ayarlar → TANILAMA → Ağ testi → Başlat**, ardından **Raporu kopyala** ve raporu gönderin.
 Yalnızca Discord yönlendirilir; diğer uygulamalar ve oyunlar normal bağlantınızı kullanır.
+
+## What's new in 0.3.6
+
+- **Update always installs the newest version (Windows and macOS):** when a newer version had come out since the last check, **Update** installed the older one and the notice came straight back. Clicking it now asks once more which version is the newest and installs that one.
+- On 0.3.0 or later this version is offered inside the app.
 
 ## What's new in 0.3.5
 
